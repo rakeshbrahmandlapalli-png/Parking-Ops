@@ -70,7 +70,33 @@ const NEAR_EVERY_MIN = 15, NEAR_BACK_H = 2, NEAR_AHEAD_H = 4;
 const AHEAD_FROM_HOUR = 18, AHEAD_DAYS = 2;
 // The answer once the month's units are spent. Asking again only draws the
 // same answer, so a press within 6 h of it doesn't call at all.
-const QUOTA_GONE = /quota/i, QUOTA_WAIT_H = 6;
+// A suspended subscription (402 "the latest payment ... failed, so access is
+// suspended", 12 Dec 2026) is the same: no answer until it's paid.
+const QUOTA_GONE = /quota|suspended/i, QUOTA_WAIT_H = 6;
+
+// ── the free plan (12 Dec 2026, Rakesh: until the paid plan is renewed) ──
+// Secret AERODATABOX_PLAN = "free" switches to AeroDataBox's free Basic plan on
+// RapidAPI (400 units a month, 1 call a second), with its own key in
+// AERODATABOX_FREE_KEY; AERODATABOX_KEY (the paid one) is left as it is.
+// Delete AERODATABOX_PLAN to go back to the paid plan exactly as before.
+// On the free plan: no 15-minute near looks and no evening look ahead; the
+// timer does one full run a day per client at AERODATABOX_FREE_HOURS (client's
+// local hours, default "14"; "11,17" for two); Fill times is for owners,
+// managers and the office only; and the month's units are counted from
+// flight_runs (runs logged plan "free", every client: the key is shared) so
+// the timer keeps to its share of the month so far and nothing at all goes
+// past AERODATABOX_FREE_UNITS (default 400). FR24 (live) is unchanged.
+const FREE_UNITS_PER_CALL = 2, FREE_RUN_CALLS = 3;
+type AeroPlan = { free: boolean; key: string; units: number; hours: number[] };
+function aeroPlan(): AeroPlan | null {
+  const free = String(Deno.env.get("AERODATABOX_PLAN") ?? "").trim().toLowerCase() === "free";
+  const key = free ? Deno.env.get("AERODATABOX_FREE_KEY") : Deno.env.get("AERODATABOX_KEY");
+  if (!key) return null;
+  const units = Number(Deno.env.get("AERODATABOX_FREE_UNITS") ?? "") || 400;
+  const hours = String(Deno.env.get("AERODATABOX_FREE_HOURS") ?? "14").split(",").map(Number).filter((h) => Number.isInteger(h) && h >= 0 && h < 24);
+  return { free, key, units, hours: hours.length ? hours.sort((a, b) => a - b) : [14] };
+}
+const NO_KEY = () => String(Deno.env.get("AERODATABOX_PLAN") ?? "").trim().toLowerCase() === "free" ? "No AeroDataBox free key yet" : "No AeroDataBox key yet";
 // On a car whose flight number isn't among the day's arrivals: usually the
 // customer gave the outbound flight, or a typo. The app shows it on the row.
 const NOT_FOUND = "Not in the timetable · check the flight number";
@@ -140,9 +166,12 @@ function shiftDay(c: Company, now: Date) {
 // ── AeroDataBox: the timetable ────────────────────────────────────────
 type Arrival = { keys: string[]; number: string; origin: string; codeshare: boolean; sched: Date | null; cancelled: boolean; diverted: boolean; late: Date | null; why: string; landed: Date | null };
 
-async function aeroFetch(key: string, airport: string, from: string, to: string) {
-  const url = `https://api.aerodatabox.com/flights/airports/iata/${airport}/${from}/${to}?direction=Arrival&withLeg=true&withCancelled=true&withCodeshared=true&withLocation=false`;
-  const opts = { headers: { "X-Api-Key": key } };
+async function aeroFetch(key: string, airport: string, from: string, to: string, free = false) {
+  const path = `/flights/airports/iata/${airport}/${from}/${to}?direction=Arrival&withLeg=true&withCancelled=true&withCodeshared=true&withLocation=false`;
+  // The free plan is only on RapidAPI: same paths, its own host and headers.
+  const RAPID = "aerodatabox.p.rapidapi.com";
+  const url = free ? `https://${RAPID}${path}` : `https://api.aerodatabox.com${path}`;
+  const opts = { headers: free ? { "X-RapidAPI-Key": key, "X-RapidAPI-Host": RAPID } as Record<string, string> : { "X-Api-Key": key } };
   // Per-second limit: a button press can land on top of the timer's own run,
   // so wait a little longer each time (2.4 s, 4.8 s, 7.2 s) before giving up.
   let res = await fetch(url, opts), text = "";
@@ -162,7 +191,7 @@ async function aeroFetch(key: string, airport: string, from: string, to: string)
 // (the API refuses longer ranges). Times asked for are the airport's local time.
 // want(from, to) false skips a chunk (no car still waiting on a flight in it).
 // spent.n counts the requests made (part 100: the AeroDataBox units estimate), failed ones too.
-async function aeroDay(key: string, c: Company, day: string, want: (from: string, to: string) => boolean = () => true, spent = { n: 0 }, only?: string[][]) {
+async function aeroDay(key: string, c: Company, day: string, want: (from: string, to: string) => boolean = () => true, spent = { n: 0 }, only?: string[][], free = false) {
   const next = addDays(day, 1);
   const windows = only ?? [[`${day}T05:00`, `${day}T17:00`], [`${day}T17:00`, `${next}T05:00`], [`${next}T05:00`, `${next}T07:00`]];
   const out: Arrival[] = [];
@@ -171,7 +200,7 @@ async function aeroDay(key: string, c: Company, day: string, want: (from: string
     if (!want(windows[i][0], windows[i][1])) { skipped++; continue; }
     if (calls++) await sleep(AERO_GAP_MS);
     spent.n++;
-    for (const f of await aeroFetch(key, c.airport_iata, windows[i][0], windows[i][1])) {
+    for (const f of await aeroFetch(key, c.airport_iata, windows[i][0], windows[i][1], free)) {
       const leg = f.movement ?? f.arrival ?? {};
       const num = String(f.number ?? "");
       const keys = new Set<string>();
@@ -236,6 +265,28 @@ async function quotaGone(admin: SupabaseClient, now: Date) {
     .order("at", { ascending: false }).limit(1).maybeSingle();
   return !!data && QUOTA_GONE.test(String(data.result?.error ?? "")) && minsBetween(new Date(data.at), now) < QUOTA_WAIT_H * 60;
 }
+// Free plan: units spent this calendar month on runs made on the free plan
+// (every client), and the share of the month's units the timer may have used
+// by now (so a busy first week can't leave nothing for the rest of the month).
+async function freeUnitsUsed(admin: SupabaseClient, now: Date) {
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+  const { data } = await admin.from("flight_runs").select("result").eq("source", "schedule").eq("result->>plan", "free").gte("at", start);
+  return (data ?? []).reduce((n: number, r: any) => n + (Number(r.result?.calls) || 0), 0) * FREE_UNITS_PER_CALL;
+}
+function freeShareNow(units: number, now: Date) {
+  const days = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+  return Math.floor(units * now.getUTCDate() / days);
+}
+// The timer's free run: one per listed hour, the first timer at or after it.
+async function freeRunDue(admin: SupabaseClient, c: Company, plan: AeroPlan, now: Date) {
+  const l = localParts(now, c.time_zone), at = plan.hours.filter((h) => h <= l.hour).pop();
+  if (at === undefined) return false;
+  const last = await lastRun(admin, c, "schedule", "full");
+  if (!last) return true;
+  const p = localParts(last, c.time_zone);
+  return p.day !== l.day || p.hour < at;
+}
+
 // kind: "" any run of the source; "full" only the timetable's full runs (not
 // the 15-minute near looks or the evening look ahead); "ahead" only those.
 async function lastRun(admin: SupabaseClient, c: Company, source: string, kind: "" | "full" | "ahead" = "") {
@@ -260,10 +311,17 @@ function patchOf(changes: Map<string, Record<string, unknown>>, b: Booking) {
 // ahead) for tonight's sheet, one call, and none (nothing logged) when no car
 // in that window is waiting on its flight. "ahead": a full run of later sheets.
 async function checkSchedule(admin: SupabaseClient, c: Company, days: string[], trigger: string, by = "", kind: "" | "near" | "ahead" = "") {
-  const key = Deno.env.get("AERODATABOX_KEY");
-  if (!key) return { skipped: "No AeroDataBox key yet" };
+  const plan = aeroPlan();
+  if (!plan) return { skipped: NO_KEY() };
+  const key = plan.key;
   const now = new Date(), tz = c.time_zone;
   if (await quotaGone(admin, now)) return { skipped: "AeroData's monthly allowance is used up. Try Fill times again later." };
+  if (plan.free) {
+    if (kind) return { skipped: "Not on the free plan" };
+    const used = await freeUnitsUsed(admin, now), need = FREE_RUN_CALLS * FREE_UNITS_PER_CALL * days.length;
+    if (used + need > plan.units) return { skipped: `AeroData free plan: this month's ${plan.units} units are used up (${used}).` };
+    if (trigger === "timer" && used + need > freeShareNow(plan.units, now)) return { skipped: `AeroData free plan: ${used} of ${plan.units} units used, saving the rest for later in the month.` };
+  }
   const tally = { filled: 0, moved: 0, expected: 0, landed: 0, cancelled: 0, diverted: 0, notfound: 0, sheets: 0, done: 0, calls: 0, error: "" };
   const spent = { n: 0 };
   let fetchedDays = 0;
@@ -309,7 +367,7 @@ async function checkSchedule(admin: SupabaseClient, c: Company, days: string[], 
     // The API allows about one request a second: the gap between days too, not
     // just between one day's three windows (two back to back drew a 429).
     if (fetchedDays++) await sleep(AERO_GAP_MS);
-    try { ({ arrivals, partial } = await aeroDay(key, c, day, wantNow, spent, only)); if (only) partial = true; }
+    try { ({ arrivals, partial } = await aeroDay(key, c, day, wantNow, spent, only, plan.free)); if (only) partial = true; }
     catch (err) { tally.error = (err as Error).message; if (QUOTA_GONE.test(tally.error)) break; continue; }
     finally { tally.calls = spent.n; }
 
@@ -425,7 +483,7 @@ async function checkSchedule(admin: SupabaseClient, c: Company, days: string[], 
   if (kind === "near" && !tally.calls && !tally.error) return tally;
   // Nor a look ahead with no later sheet imported yet: tried again next time.
   if (kind === "ahead" && !tally.calls && !tally.sheets && !tally.done && !tally.error) return tally;
-  await logRun(admin, c, "schedule", trigger, { ...tally, day: days.join(","), ...(kind ? { kind } : {}) }, by);
+  await logRun(admin, c, "schedule", trigger, { ...tally, day: days.join(","), ...(kind ? { kind } : {}), ...(plan.free ? { plan: "free" } : {}) }, by);
   return tally;
 }
 
@@ -556,7 +614,11 @@ async function runCompany(admin: SupabaseClient, c: Company, trigger: "timer" | 
   if (trigger === "button" || (inHours && (!lastLive || minsBetween(lastLive, now) >= T.live_every_min - SLACK_MIN))) {
     out.live = await checkLive(admin, c, today, trigger, by);
   }
-  if (trigger === "timer" && inHours && Deno.env.get("AERODATABOX_KEY")) {
+  const plan = aeroPlan();
+  // Free plan: one full run at each listed hour, nothing in between.
+  if (trigger === "timer" && plan?.free) {
+    if (await freeRunDue(admin, c, plan, now)) out.schedule = await checkSchedule(admin, c, [today], "timer");
+  } else if (trigger === "timer" && inHours && plan) {
     const lastFull = await lastRun(admin, c, "schedule", "full");
     if (!lastFull || minsBetween(lastFull, now) >= TIMETABLE_EVERY_MIN - SLACK_MIN) out.schedule = await checkSchedule(admin, c, [today], "timer");
     else {
@@ -632,7 +694,10 @@ Deno.serve(async (req) => {
       if (body.action === "timetable") {
         const day = String(body.day ?? "");
         if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return reply(400, { error: "Choose a DROPS sheet first." });
-        if (!Deno.env.get("AERODATABOX_KEY")) return reply(200, { schedule: { skipped: "No AeroDataBox key yet" } });
+        const plan = aeroPlan();
+        if (!plan) return reply(200, { schedule: { skipped: NO_KEY() } });
+        // Free plan: 400 units a month is a handful of presses; the office keeps them.
+        if (plan.free && full !== true && settings !== true) return reply(403, { error: "Fill times is for the office while AeroData is on the free plan." });
         return reply(200, { schedule: await checkSchedule(admin, c as Company, [day], "button", me.id), left });
       }
       return reply(200, { ...(await runCompany(admin, c as Company, "button", me.id)), left });
