@@ -84,6 +84,7 @@ globalThis.fetch = async (url, opts) => {
   if (/aerodatabox/.test(host)) aeroHeaders = opts?.headers;
   if (/aerodatabox/.test(host)) aeroUrls.push(url);
   if (/aerodatabox/.test(host) && typeof aeroAnswer === "function") return new Response(JSON.stringify({ arrivals: aeroAnswer(url) }), { status: 200 });
+  if (/aerodatabox/.test(host) && aeroAnswer === "suspended") return new Response(JSON.stringify({ message: "The latest payment for your subscription failed, so access is suspended. Please update your payment method on the billing page to restore it." }), { status: 402 });
   if (/aerodatabox/.test(host)) return aeroAnswer === "quota"
     ? new Response(JSON.stringify({ message: "You have exceeded the MONTHLY quota for API Units on your current plan, PRO." }), { status: 429 })
     : new Response(JSON.stringify({ arrivals: [] }), { status: 200 });
@@ -94,7 +95,8 @@ globalThis.fetch = async (url, opts) => {
 };
 let fr24Urls = [], fr24Refuse = "", aeroUrls = [];
 let handler;
-globalThis.Deno = { env: { get: (k) => ({ SUPABASE_URL: "http://x", SUPABASE_SERVICE_ROLE_KEY: "k", SUPABASE_ANON_KEY: "a", FR24_TOKEN: "t", AERODATABOX_KEY: "a" })[k] }, serve: (h) => { handler = h; } };
+const ENV = { SUPABASE_URL: "http://x", SUPABASE_SERVICE_ROLE_KEY: "k", SUPABASE_ANON_KEY: "a", FR24_TOKEN: "t", AERODATABOX_KEY: "a" };
+globalThis.Deno = { env: { get: (k) => ENV[k] }, serve: (h) => { handler = h; } };
 await import(pathToFileURL(path.join(tmp, "index.ts")).href);
 
 const addSheet2 = () => { db.sheets.push({ id: "s2", company_id: "c1", kind: "drops", day: "2026-01-02", imported_at: iso(now) }); db.bookings.push({ ...db.bookings[0], id: "b2", sheet_id: "s2" }); };
@@ -328,6 +330,55 @@ check("morning: no look ahead", !r.json.results[0].ahead, r.json.results[0]);
 aheadDb(evening); db.sheets = db.sheets.filter((x) => x.id === "s1");
 r = await post({ action: "timer" });
 check("evening with no later sheet imported yet: nothing logged, so it tries again once one is", !db.flight_runs.some((x) => x.result.kind === "ahead"), db.flight_runs);
+
+// ── A suspended subscription (402, 12 Dec 2026) is treated like a spent month ──
+fresh(); aeroAnswer = "suspended";
+r = await post({ action: "timer" });
+check("suspended (402): the error is logged", /suspended/.test(lastSched()?.result.error ?? ""), lastSched());
+db.flight_runs.forEach((x) => { x.at = ago(100); });
+r = await post({ action: "timer" });
+check("suspended: no more AeroData calls for 6 h (not every 15 min)", r.aero === 0, r);
+
+// ── The free plan (AERODATABOX_PLAN=free, 12 Dec 2026) ──
+const londonHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hour12: false }).format(new Date()).replace("24", "00"));
+const RAPID = "aerodatabox.p.rapidapi.com";
+const freePost = async (body) => { const x = await post(body); x.rapid = calls[RAPID] || 0; return x; };
+Object.assign(ENV, { AERODATABOX_PLAN: "free", AERODATABOX_FREE_KEY: "free-key", AERODATABOX_FREE_HOURS: String(londonHour) });
+fresh(); aeroAnswer = "ok"; aeroHeaders = null; db.bookings[0].sched_at = null;
+r = await freePost({ action: "timer" });
+check("free plan: the timer's run goes to RapidAPI with the free key, never the paid gateway", r.rapid >= 1 && r.aero === 0 && aeroHeaders?.["X-RapidAPI-Key"] === "free-key" && aeroHeaders?.["X-RapidAPI-Host"] === RAPID && !aeroHeaders?.["X-Api-Key"], { r, aeroHeaders });
+check("free plan: the run is logged plan free (units counted)", lastSched()?.result.plan === "free" && lastSched().result.calls === r.rapid, lastSched());
+db.flight_runs.forEach((x) => { x.at = ago(16); });
+r = await freePost({ action: "timer" });
+check("free plan: no 15-minute near look and no second run the same hour", r.rapid === 0 && !r.json.results[0].near && !r.json.results[0].schedule, r.json.results[0]);
+if (londonHour < 23) {
+  ENV.AERODATABOX_FREE_HOURS = String(londonHour + 1); fresh();
+  r = await freePost({ action: "timer" });
+  check("free plan: nothing before the day's hour", r.rapid === 0 && !r.json.results[0].schedule, r.json.results[0]);
+  ENV.AERODATABOX_FREE_HOURS = String(londonHour);
+}
+fresh(); db.flight_runs.push({ company_id: "c2", source: "schedule", trigger: "timer", at: ago(600), result: { calls: 199, error: "", plan: "free" } });
+r = await freePost({ action: "timetable", day });
+check("free plan: Fill times refused once the month's 400 units would be passed (every client's runs count)", r.rapid === 0 && /used up/.test(r.json.schedule?.skipped ?? ""), r.json);
+fresh(); db.flight_runs.push({ company_id: "c2", source: "schedule", trigger: "timer", at: ago(600), result: { calls: 150, error: "" } });
+r = await freePost({ action: "timetable", day });
+check("free plan: runs made on the paid plan don't count", r.rapid >= 1, r.json);
+const share = Math.floor(400 * new Date().getUTCDate() / new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 0)).getUTCDate());
+fresh(); db.flight_runs.push({ company_id: "c2", source: "schedule", trigger: "timer", at: ago(600), result: { calls: Math.max(0, Math.floor(share / 2) - 2), error: "", plan: "free" } });
+r = await freePost({ action: "timer" });
+check("free plan: the timer keeps to the month's share so far", r.rapid === 0 && /saving the rest/.test(r.json.results[0].schedule?.skipped ?? ""), r.json.results[0]);
+fresh(); caller = { id: "st9", role: "bongo" };
+r = await freePost({ action: "timetable", day });
+check("free plan: drivers and terminal can't press Fill times", r.status === 403 && r.rapid === 0, r);
+caller = { id: "st1", role: "office" };
+r = await freePost({ action: "timetable", day });
+check("free plan: the office can", r.status === 200 && r.rapid >= 1, r);
+fresh(); delete ENV.AERODATABOX_FREE_KEY;
+r = await freePost({ action: "timetable", day });
+check("free plan with no free key yet: says so, no calls", r.rapid === 0 && r.aero === 0 && /free key/.test(r.json.schedule?.skipped ?? ""), r.json);
+delete ENV.AERODATABOX_PLAN; fresh(); aeroHeaders = null;
+r = await freePost({ action: "timer" });
+check("AERODATABOX_PLAN removed: back to the paid key and gateway", r.aero >= 1 && r.rapid === 0 && aeroHeaders?.["X-Api-Key"] === "a", { r, aeroHeaders });
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`${passed} passed, ${failed} failed`);
