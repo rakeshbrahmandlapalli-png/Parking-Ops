@@ -170,6 +170,8 @@ The user wants looks kept **separate** (a change to one must not change another)
 - Unused: `companies.swipe_only` / `set_swipe_only()` (setup 64, superseded by
   per-person choice).
 
+- Airport Parking Bay auto import (user, 14 Dec 2026; branch `claude/project-thread-1w76jy`, not merged or deployed): `takeoff-bookings` gets its own reader for the 247 Airport Parking Back Office (`back247.mjs`, provider `back247` in `private.auto_import.config`; Swift stays TakeOff-only, the APB slug is still refused unless its settings say `back247`). Sign-in `login/submit_login` (`txtusername`/`txtpassword`); per day it reads the Joblist PDF (same parser as the manual import) from pages named in the settings. Until `drops`/`picks` are named, Check bookings returns the Back Office layout (no customers) under "Site layout" (`data-autosurvey`). Off = `manual_enabled` false. Steps and SQL in the function's README. Tests `node checks/back247-sync.mjs` (`PDFJS_DIR=`), `checks/import-edge.mjs`, `E2E_SECTION=05-import.mjs`.
+
 ## Open ideas the user may ask for next
 Swipe on picks; dark-mode check of Premium Board rows; "Next up" strip; long-wait
 alert (Called > 20 min, optional Discord ping); shift handover note; search by part

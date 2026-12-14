@@ -32,6 +32,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import * as XLSX from "npm:xlsx@0.18.5";
 import { matchFlights, addDaysKey } from "./reader.mjs";
+import { makeClient247, surveyPage, parseJoblistLines, parseJoblistHtml, checkDay, pagesFor, postPagesFor, ready247 } from "./back247.mjs";
 import { parseTsv, makeClient, readReport, parseHtmlTable, plan, planHash, previewView, reportStats, windowFor, siteDate, scriptOf, rangeFor, requestBudget, cleanTimes, dueSlot, scheduleDecision, flightFields, selectedBatches } from "./swift.mjs";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
@@ -139,7 +140,15 @@ async function collect(company: Co, cfg: Record<string, unknown>, range?: { from
   const cw = windowFor(Date.now(), Number(cfg.cancelled_days ?? 14));
   const cancelled = cancelledSearch ? readReport(gridFrom(await client.download(fill(cancelledSearch, cw), exportPath)), scope, { allowEmpty: true }) : { rows: [], excludedScope: 0 };
 
-  const refs = Array.from(new Set([...drops.rows, ...picks.rows, ...cancelled.rows].map((r: { ref: string }) => r.ref).filter(Boolean)));
+  const f = await finishPlan(company, drops.rows, picks.rows, cancelled.rows, dw, pw, cutoff);
+  return { ...f, report: { drops: reportStats(drops.rows, "ret", drops.site), picks: { ...reportStats(picks.rows, "meet", picks.site), form: picks.form }, flights }, excluded_scope: drops.excludedScope + picks.excludedScope + cancelled.excludedScope, requests: client.count };
+}
+
+// Shared by every reader: what the app already holds for these bookings, the cars on the sheets read in full,
+// and the plan (new / changed / unchanged / review), exactly as the Swift check has always built it.
+// deno-lint-ignore no-explicit-any
+async function finishPlan(company: Co, dropsRows: any[], picksRows: any[], cancelledList: any[], dw: { from: string; to: string }, pw: { from: string; to: string }, cutoff: string) {
+  const refs = Array.from(new Set([...dropsRows, ...picksRows, ...cancelledList].map((r: { ref: string }) => r.ref).filter(Boolean)));
   const existing = new Map<string, unknown>();
   for (let i = 0; i < refs.length; i += 400) {
     const { data, error } = await admin.rpc("import_review_existing", { p_company: company.id, p_refs: refs.slice(i, i + 400) });
@@ -166,12 +175,96 @@ async function collect(company: Co, cfg: Record<string, unknown>, range?: { from
     cars.filter((c) => !byHand.has(c.id)).forEach((c) => onSheets.push({ kind, day: c.day, ref: c.ref, reg: c.reg, name: c.name }));
   }
   const cancelledRows = [
-    ...drops.rows.filter((r: { cancelled: boolean }) => r.cancelled).map((row: unknown) => ({ kind: "drops", row })),
-    ...picks.rows.filter((r: { cancelled: boolean }) => r.cancelled).map((row: unknown) => ({ kind: "picks", row })),
-    ...cancelled.rows.flatMap((row: unknown) => [{ kind: "drops", row }, { kind: "picks", row }]),
+    ...dropsRows.filter((r: { cancelled: boolean }) => r.cancelled).map((row: unknown) => ({ kind: "drops", row })),
+    ...picksRows.filter((r: { cancelled: boolean }) => r.cancelled).map((row: unknown) => ({ kind: "picks", row })),
+    ...cancelledList.flatMap((row: unknown) => [{ kind: "drops", row }, { kind: "picks", row }]),
   ];
-  const p = plan({ drops: drops.rows, picks: picks.rows, existing: existing as never, window: win, cutoff, cancelledRows: cancelledRows as never, onSheets });
-  return { p, refs, existing: [...existing.values()], hash: await planHash(p), report: { drops: reportStats(drops.rows, "ret", drops.site), picks: { ...reportStats(picks.rows, "meet", picks.site), form: picks.form }, flights }, excluded_scope: drops.excludedScope + picks.excludedScope + cancelled.excludedScope, requests: client.count };
+  const p = plan({ drops: dropsRows, picks: picksRows, existing: existing as never, window: win, cutoff, cancelledRows: cancelledRows as never, onSheets });
+  return { p, refs, existing: [...existing.values()], hash: await planHash(p) };
+}
+
+// ── Airport Parking Bay: the 247 Airport Parking Back Office (provider "back247") ────────────────
+// Only for a company whose own settings say provider "back247"; Swift's code above never runs for it.
+// Switch it off by setting manual_enabled to false (or deleting the settings row): nothing else changes.
+const is247 = (cfg: Record<string, unknown>) => cfg.provider === "back247";
+
+// The Joblist PDF as lines of text with their positions, exactly as public/reader.js reads it (same pdf.js version).
+async function pdfLines(buf: Uint8Array): Promise<{ y: number; items: { x: number; w: number; s: string }[] }[][]> {
+  // deno-lint-ignore no-explicit-any
+  const mod: any = await import("npm:pdfjs-dist@3.11.174/legacy/build/pdf.js");
+  const pdfjs = mod.default ?? mod;
+  const doc = await pdfjs.getDocument({ data: buf, isEvalSupported: false, disableFontFace: true, useSystemFonts: false }).promise;
+  const pages = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const content = await (await doc.getPage(p)).getTextContent(), byY: Record<number, { x: number; w: number; s: string }[]> = {};
+    // deno-lint-ignore no-explicit-any
+    content.items.forEach((it: any) => {
+      const s = String(it.str ?? "").trim(); if (!s) return;
+      const y = Math.round(it.transform[5]);
+      (byY[y] = byY[y] || []).push({ x: it.transform[4], w: it.width || 0, s });
+    });
+    pages.push(Object.keys(byY).map(Number).sort((a, b) => b - a).map((y) => ({ y, items: byY[y] })));
+  }
+  await doc.destroy();
+  return pages;
+}
+
+function client247(company: Co, cfg: Record<string, unknown>, login: { user: string; pass: string }, maxRequests?: number) {
+  for (const k of ["drops", "picks"]) if (String((cfg[k] as { path?: string } | undefined)?.path ?? "").includes("{")) throw new Error("The " + k + " Joblist address in the settings can't hold a date; put dates in its fields.");
+  return makeClient247({
+    base: String(cfg.base ?? ""), hosts: cfg.hosts as string[] | undefined, login_path: cfg.login_path as string | undefined, login_fields: cfg.login_fields as never,
+    pages: pagesFor(cfg), post_pages: postPagesFor(cfg), max_requests: maxRequests,
+  }, { fetch, ...login });
+}
+
+// The Back Office page's layout (never a customer's details), to finish the reader's settings from.
+async function survey247(company: Co, cfg: Record<string, unknown>) {
+  const client = client247(company, cfg, await loginFor(company), 4);
+  await client.login();
+  const path = String(cfg.survey_path ?? "main");
+  return surveyPage(await client.page(path), path);
+}
+
+async function collect247(company: Co, cfg: Record<string, unknown>, range?: { from: string; to: string }) {
+  if (!cfg.base) throw new Error("The booking site address isn't set up for " + company.slug + ".");
+  const dw = range ?? windowFor(Date.now(), Number(cfg.drops_days ?? 2)), pw = range ?? windowFor(Date.now(), Number(cfg.picks_days ?? 3));
+  const cutoff = (company.drops_day_end ?? "06:00").slice(0, 5);
+  const eachDay = (w: { from: string; to: string }) => { const out: string[] = []; for (let d = w.from; d <= w.to; d = addDaysKey(d, 1)) out.push(d); return out; };
+  const dwx = { from: dw.from, to: addDaysKey(dw.to, 1) }; // returns before the cutoff on the day after belong to the last sheet
+  const days = eachDay(dwx).length + eachDay(pw).length;
+  const client = client247(company, cfg, await loginFor(company), Math.max(24, days + 6));
+  await client.login();
+  const fmt = String(cfg.date_format ?? "dd/mm/yyyy");
+  // deno-lint-ignore no-explicit-any
+  async function readDays(kind: "drops" | "picks", w: { from: string; to: string }, keep?: (r: any, day: string) => boolean) {
+    const spec = cfg[kind] as { path: string; method?: string; fields?: Record<string, string>; format?: string };
+    // deno-lint-ignore no-explicit-any
+    const rows: any[] = []; const site: Record<string, number> = {};
+    for (const d of eachDay(w)) {
+      const got = await client.day(spec, d, fmt);
+      let parsed: { rows: unknown[]; kind: string } = { rows: [], kind: "" };
+      if (got.html) parsed = parseJoblistHtml(got.html);
+      else {
+        let k = "";
+        for (const lines of await pdfLines(got.pdf!)) {
+          // A day with no bookings prints the headings only; a page with no headings at all is not a Joblist.
+          const r = parseJoblistLines(lines, k); k = r.kind || k; parsed.rows.push(...r.rows);
+        }
+        parsed.kind = k;
+      }
+      const ok = checkDay(parsed.rows as never, kind, d, parsed.kind);
+      site[d] = ok.length;
+      rows.push(...(keep ? ok.filter((x: never) => keep(x, d)) : ok));
+    }
+    if (!rows.length) throw new Error("The Joblist has no bookings for these dates. An empty result isn't accepted without a reason; nothing was imported.");
+    return { rows, site };
+  }
+  const drops = await readDays("drops", dwx, (r, d) => d !== dwx.to || (!!r.ret && !!r.ret.time && r.ret.time <= cutoff));
+  const picks = await readDays("picks", pw);
+  const f = await finishPlan(company, drops.rows, picks.rows, [], dw, pw, cutoff);
+  // The Joblist carries the return flight itself, so there is no separate flights report.
+  const flights = { rows: drops.rows.length, matched: drops.rows.filter((r: { flightIn?: string }) => r.flightIn).length, cars: drops.rows.length, by_day: {}, head: [], sample: [] };
+  return { ...f, report: { drops: reportStats(drops.rows, "ret", {}), picks: reportStats(picks.rows, "meet", {}), flights }, excluded_scope: 0, requests: client.count };
 }
 
 async function record(companyId: string, ok: boolean, error: string, summary: unknown) {
@@ -192,10 +285,13 @@ async function notifyOffice(companyId: string, slot: string, text: string) {
 // One company's scheduled run: check like the button does, import only if clean (scheduleDecision), as the person who
 // switched the schedule on. Each saved time is attempted once; the outcome is kept for the page.
 async function scheduledFor(co: Co & { suspended_at?: string | null }) {
-  if (co.slug === "airport-parking-bay" || co.suspended_at) return { company: co.slug, skipped: "not for this company" };
+  if (co.suspended_at) return { company: co.slug, skipped: "not for this company" };
   const { data: row } = await admin.rpc("auto_import_row", { p_company: co.id });
   const cfg = ((row ?? {}) as { config?: Record<string, unknown> }).config ?? {};
+  // Airport Parking Bay only ever runs its own reader (back247), never Swift's.
+  if (co.slug === "airport-parking-bay" && !is247(cfg)) return { company: co.slug, skipped: "not for this company" };
   if (!cfg.base || cfg.manual_enabled !== true) return { company: co.slug, skipped: "not set up" };
+  if (is247(cfg) && !ready247(cfg)) return { company: co.slug, skipped: "reader not finished" };
   const slot = dueSlot(Date.now(), cleanTimes(cfg.schedule_times as string[]), String(cfg.last_slot ?? ""));
   if (!slot) return { company: co.slug, skipped: "no time due" };
   const by = String(cfg.scheduled_by ?? "");
@@ -206,7 +302,7 @@ async function scheduledFor(co: Co & { suspended_at?: string | null }) {
   let block = 0;
   try {
     if (!by) throw new Error("No one is recorded as having switched the schedule on.");
-    const c = await collect(co as Co, cfg);
+    const c = is247(cfg) ? await collect247(co as Co, cfg) : await collect(co as Co, cfg);
     const { data: known } = await admin.rpc("swift_reviews_known", { p_company: co.id });
     const d = scheduleDecision(c.p, new Set((known ?? []) as string[]), Number(cfg.schedule_max_changes ?? 200));
     if (!d.go) {
@@ -217,7 +313,7 @@ async function scheduledFor(co: Co & { suspended_at?: string | null }) {
     if (c.p.reviews.length) await admin.rpc("swift_review_upsert", { p_company: co.id, p_items: c.p.reviews });
     let days: unknown[] = [];
     if (c.p.batches.length) {
-      const res = await admin.rpc("swift_apply_checked", { p_company: co.id, p_batches: c.p.batches, p_refs: c.refs, p_existing: c.existing, p_source: { auto: true, scheduled: true, provider: "swift", changes: c.p.items.filter(i => i.status === "new" || i.status === "changed") }, p_user: by });
+      const res = await admin.rpc("swift_apply_checked", { p_company: co.id, p_batches: c.p.batches, p_refs: c.refs, p_existing: c.existing, p_source: { auto: true, scheduled: true, provider: is247(cfg) ? "back247" : "swift", changes: c.p.items.filter(i => i.status === "new" || i.status === "changed") }, p_user: by });
       if (res.error) throw new Error("Nothing was imported (" + res.error.message + ").");
       days = res.data as unknown[];
     }
@@ -255,7 +351,7 @@ async function handle(req: Request): Promise<Response> {
 
   try {
     if (action === "timer") return await timerRun(req); // does nothing for a company whose schedule is off or has no times
-    if (action !== "preview" && action !== "apply") return reply(400, { error: "Unknown action." });
+    if (action !== "preview" && action !== "apply" && action !== "survey") return reply(400, { error: "Unknown action." });
 
     const auth = req.headers.get("authorization") ?? "";
     if (!auth) return reply(401, { error: "Sign in first." });
@@ -270,7 +366,8 @@ async function handle(req: Request): Promise<Response> {
     const { data: row } = await admin.rpc("auto_import_row", { p_company: co.id });
     const cfg = ((row ?? {}) as { config?: Record<string, unknown> }).config ?? {};
     // Company isolation: only the company whose own settings carry the Swift connection, never Airport Parking Bay.
-    if (co.slug === "airport-parking-bay" || !cfg.base || cfg.manual_enabled !== true) return reply(400, { error: "Automatic bookings aren't set up for this company." });
+    if ((co.slug === "airport-parking-bay" && !is247(cfg)) || !cfg.base || cfg.manual_enabled !== true) return reply(400, { error: "Automatic bookings aren't set up for this company." });
+    if (action === "survey" && !is247(cfg)) return reply(400, { error: "Unknown action." });
 
     // Optional dates typed on the page: the same range is read again when applying, so the plan hash still has to match.
     let range: { from: string; to: string } | undefined;
@@ -280,7 +377,13 @@ async function handle(req: Request): Promise<Response> {
     if (token.error) return reply(200, { ok: false, error: token.error.message });
     let block = 0;
     try {
-      const c = await collect(co as Co, cfg, range);
+      // 247 Back Office before its Joblist pages are named: record the page layout (no customers) instead of a check.
+      if (is247(cfg) && (action === "survey" || !ready247(cfg))) {
+        const survey = await survey247(co as Co, cfg);
+        await admin.rpc("auto_import_record", { p_company: co.id, p_ok: false, p_error: "Reader not finished: the Back Office layout was recorded.", p_summary: { survey } });
+        return reply(200, { ok: false, error: "Signed in to the booking site. The reader isn't finished yet: its page layout was recorded (no customer details). Send the Site layout below to Claude.", survey });
+      }
+      const c = is247(cfg) ? await collect247(co as Co, cfg, range) : await collect(co as Co, cfg, range);
       if (action === "preview") return reply(200, { ok: true, preview: { ...previewView(c.p, c.hash), report: c.report, excluded_scope: c.excluded_scope } });
 
       if (String(body.expect_hash ?? "") !== c.hash) return reply(200, { ok: false, error: "The bookings changed since the preview. Check them again before importing." });
@@ -292,7 +395,7 @@ async function handle(req: Request): Promise<Response> {
       let days: unknown[] = [];
       const batches = selectedBatches(c.p, body.selected);
       if (batches.length) {
-        const res = await admin.rpc("swift_apply_checked", { p_company: co.id, p_batches: batches, p_refs: c.refs, p_existing: c.existing, p_source: { auto: true, manual: true, provider: "swift", changes: c.p.items.filter(i => (i.status === "new" || i.status === "changed") && (body.selected === undefined || (body.selected as string[]).includes(i.kind + "|" + i.ref))) }, p_user: me.user_id });
+        const res = await admin.rpc("swift_apply_checked", { p_company: co.id, p_batches: batches, p_refs: c.refs, p_existing: c.existing, p_source: { auto: true, manual: true, provider: is247(cfg) ? "back247" : "swift", changes: c.p.items.filter(i => (i.status === "new" || i.status === "changed") && (body.selected === undefined || (body.selected as string[]).includes(i.kind + "|" + i.ref))) }, p_user: me.user_id });
         if (res.error) throw new Error("Nothing was imported (" + res.error.message + ").");
         days = res.data as unknown[];
       }

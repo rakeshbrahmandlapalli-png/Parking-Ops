@@ -62,6 +62,26 @@ await scenario(async () => {
   check("auto-import: no errors", page.__errors.length === 0, page.__errors);
 });
 
+// 18b0. Airport Parking Bay's reader before it is finished (14 Dec): the check shows the Back Office layout to send on.
+await scenario(async () => {
+  const db = makeDb();
+  db.autoImport = { available: true, running: false, open_reviews: 0 };
+  db.previewError = "Signed in to the booking site. The reader isn't finished yet: its page layout was recorded (no customer details). Send the Site layout below to Claude.";
+  db.previewSurvey = { url: "main", title: "Backoffice", forms: [{ method: "post", fields: [{ tag: "select", name: "date_type", options: ["drop=Drop Date *"] }] }], actions: [], scripts: [], code: [], tables: [] };
+  const page = await phone(browser, db, { width: 1000 });
+  await open(page);
+  await page.click("#menuBtn"); await sleep(300); await page.click('#menu [data-view="import"]'); await sleep(400);
+  await page.waitForSelector("[data-autopreview]", { timeout: 6000 });
+  check("247 layout: no Site layout before a check", await page.locator("[data-autosurvey]").count() === 0);
+  await page.click("[data-autopreview]"); await sleep(900);
+  const t = await page.locator("[data-autosurvey] textarea").inputValue().catch(() => "");
+  check("247 layout: the check says the reader isn't finished and shows the Site layout to copy", /reader isn't finished/.test(await page.locator("[data-autobox]").innerText()) && /date_type/.test(t) && await page.locator("[data-autorun]").isDisabled(), t);
+  db.previewError = null; db.previewSurvey = null;
+  await page.click("[data-autopreview]"); await sleep(900);
+  check("247 layout: a normal check afterwards hides it", await page.locator("[data-autosurvey]").count() === 0);
+  check("247 layout: no errors", page.__errors.length === 0, page.__errors);
+});
+
 // 18b1. Held for the office (19 Oct): the reg beside the reference, Open, and Move where the app can do it safely.
 await scenario(async () => {
   const db = makeDb();

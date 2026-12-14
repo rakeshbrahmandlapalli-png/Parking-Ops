@@ -5248,6 +5248,8 @@
       biRangeHtml(a, busy) + biSchedHtml(a) + '<div class="bi-body">' + (P ? biSteps(1).replace(/Files/g,"Check") + biProtected() : "");
     if (a.result) h += autoResultHtml(a.result);
     if (a.error) h += '<div class="alert" role="alert">' + esc(a.error) + "</div>";
+    // Airport Parking Bay's reader before it is finished: the Back Office layout (no customers) to send to Claude.
+    if (a.survey) h += '<details class="bi-diag" data-autosurvey open><summary><span>Site layout</span></summary><div class="bi-diagbody"><textarea readonly rows="8" style="width:100%;font:12px monospace" aria-label="Site layout">' + esc(JSON.stringify(a.survey)) + "</textarea></div></details>";
     // A failed import keeps the check so it can be tried again: the import reads the site afresh and stops if anything changed.
     if (a.error && P && a.failed === "import" && !a.stale) h += '<p class="bi-hint" data-autokept>Nothing was imported. The check below is from ' + esc(a.checked_at ? biStamp(a.checked_at) : "earlier") + '. Import reads the booking site again first and stops if anything changed.</p>';
     if (!P) {
@@ -5305,7 +5307,7 @@
     var r = await sb.rpc("auto_import_status");
     var d = r && !r.error ? (r.data || {}) : {};
     var keep = S.autoImport || {};
-    S.autoImport = { available: !!d.available, blocked_until: d.blocked_until, last_ok: d.last_ok, last_error: d.last_error, open_reviews: d.open_reviews || 0, preview: keep.preview, error: keep.error, failed: keep.failed, stale: keep.stale, checked_at: keep.checked_at, reviews: keep.reviews, custom: keep.custom, from: keep.from, to: keep.to, schedule: d.schedule, schedDraft: keep.schedDraft, result: keep.result, running: !!d.running || !!keep.mine, mine: keep.mine, checking: keep.checking };
+    S.autoImport = { available: !!d.available, blocked_until: d.blocked_until, last_ok: d.last_ok, last_error: d.last_error, open_reviews: d.open_reviews || 0, preview: keep.preview, error: keep.error, failed: keep.failed, stale: keep.stale, checked_at: keep.checked_at, reviews: keep.reviews, custom: keep.custom, from: keep.from, to: keep.to, schedule: d.schedule, schedDraft: keep.schedDraft, result: keep.result, survey: keep.survey, running: !!d.running || !!keep.mine, mine: keep.mine, checking: keep.checking };
     // Busy on the server but not by this page's own run (28 Oct: a run whose answer the page lost left it on
     // "Importing…" for good): look again shortly, so the label clears once that run ends.
     clearTimeout(S.autoBusyTimer);
@@ -5323,7 +5325,7 @@
     r = await callBookings(Object.assign({ action: "preview" }, a.custom ? biRange(a) : {}));
     a.checking = false;
     var out = r && r.data;
-    a.failed = "check";
+    a.failed = "check"; a.survey = out && out.survey || null;
     if ((r && r.error) || !out) a.error = "Couldn't reach the booking import. Try again in a minute.";
     else if (out.ok === false) a.error = out.error || "The booking site didn't answer.";
     else if (out.error) a.error = out.error;

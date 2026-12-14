@@ -60,3 +60,64 @@ on conflict (company_id) do update set config = excluded.config;
 Leave the schedule off until the first import has been reviewed.
 
 Tests: `cd checks && npm install @electric-sql/pglite && node swift-sync.mjs`.
+
+# Airport Parking Bay — 247 Airport Parking Back Office (provider `back247`)
+
+Same function, its own reader (`back247.mjs`). It runs only for a company whose settings row
+says `"provider": "back247"`; Swift's code never runs for Airport Parking Bay and this never
+runs for TakeOff. Everything after reading (the plan, review list, Undo, schedule, `import_held`
+push) is shared with TakeOff's import unchanged.
+
+What it does on the site: sign in once (`login/submit_login`, fields `txtusername` /
+`txtpassword`, seen on the public sign-in page 14 Dec), then for each day open the page named
+in the settings that gives the Joblist (the same PDF the office uploads by hand today) and read
+it with the same rules as the manual import (`public/reader.js` → `parseJoblistLines`, ported
+line-for-line; `checks/back247-sync.mjs` checks they agree). Only pages named in the settings
+can be opened; anything that looks like edit / add / delete / upload / cancel / status / logout
+is refused even if named; at most one sign-in; a failed sign-in pauses it for an hour.
+
+**Before the Joblist pages are named** in the settings, Check bookings signs in and returns the
+Back Office page's layout instead (forms and field names, drop-down choices, print / export
+buttons, script addresses, table headings and a row count; never a customer's details). The app
+shows it under "Site layout" so it can be sent on and the two `drops` / `picks` entries filled in.
+
+## Settings (SQL editor; the login itself stays in Settings → Booking website / Vault)
+Step 1, layout only (safe: reads one page, imports nothing):
+```sql
+insert into private.auto_import(company_id, provider, config)
+select id, 'back247', '{
+  "provider": "back247",
+  "base": "https://www.luton247airportparking.co.uk/",
+  "manual_enabled": true,
+  "login_path": "login/submit_login",
+  "login_fields": {"login": "txtusername", "password": "txtpassword"},
+  "survey_path": "main",
+  "date_format": "dd/mm/yyyy",
+  "drops_days": 2, "picks_days": 3
+}'::jsonb
+from companies where slug = 'airport-parking-bay'
+on conflict (company_id) do update set config = excluded.config, provider = excluded.provider;
+```
+Step 2, once the layout is known, add (example shape; the real page and fields come from the layout):
+```sql
+update private.auto_import set config = config || '{
+  "drops": {"method": "POST", "path": "<joblist page>", "fields": {"<date type field>": "<return date>", "<from field>": "{DATE}", "<to field>": "{DATE}"}, "format": "pdf"},
+  "picks": {"method": "POST", "path": "<joblist page>", "fields": {"<date type field>": "<drop date>", "<from field>": "{DATE}", "<to field>": "{DATE}"}, "format": "pdf"}
+}'::jsonb
+where company_id = (select id from companies where slug = 'airport-parking-bay');
+```
+`{DATE}` is the day in `date_format`; `{ISO}` is yyyy-mm-dd. A page's address can't hold a date
+(put dates in `fields`). `"format": "html"` reads a page's table instead of a PDF.
+
+**Switch it off:** `update private.auto_import set config = config || '{"manual_enabled": false}'::jsonb where company_id = (select id from companies where slug = 'airport-parking-bay');`
+(the page then hides Auto import; nothing else changes). Deleting the row does the same.
+
+Not verified (no access to the signed-in Back Office from here): what the sign-in answers on
+success (read as "not sent back to /login"), the Joblist's address and fields, whether the
+Joblist PDF follows the date filter, and pdf.js inside the Supabase runtime (the same version as
+the app, 3.11.174, but only run here under Node). No site count is compared yet ("Report counts
+not verified" shows), and there is no separate cancelled search: a booking the site drops from a
+day read in full still goes to "Not on the site" for the office.
+
+Tests: `node checks/back247-sync.mjs` (with `PDFJS_DIR=<folder with pdfjs-dist@3.11.174>` it also
+reads the made-up fixture PDFs in `checks/fixtures/`), `node --experimental-strip-types checks/import-edge.mjs`.
