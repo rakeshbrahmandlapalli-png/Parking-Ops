@@ -503,7 +503,7 @@ async function backend(ctx, db) {
     if (p.startsWith("/functions/v1/takeoff-bookings")) {
       const ar = JSON.parse(req.postData() || "{}"); (db.autoRuns = db.autoRuns || []).push(ar);
       if (db.bookingsDelay && ar.action === "apply") await new Promise((r) => setTimeout(r, db.bookingsDelay));
-      if (ar.action === "preview") return db.previewError ? reply(200, { ok: false, error: db.previewError }) : reply(200, { ok: true, preview: db.preview || { hash: "h1", window: {}, counts: { new: 2, changed: 1, unchanged: 4, review: 1, invalid: 0 }, can_apply: true, items: [{ kind: "drops", day: TONIGHT, ref: "T1", reg: "AB12CDE", status: "changed", changes: [{ field: "return", from: "10:00", to: "12:30" }] }], reviews: [], invalid: [] } });
+      if (ar.action === "preview") return db.previewError ? reply(200, { ok: false, error: db.previewError, ...(db.previewSurvey ? { survey: db.previewSurvey } : {}) }) : reply(200, { ok: true, preview: db.preview || { hash: "h1", window: {}, counts: { new: 2, changed: 1, unchanged: 4, review: 1, invalid: 0 }, can_apply: true, items: [{ kind: "drops", day: TONIGHT, ref: "T1", reg: "AB12CDE", status: "changed", changes: [{ field: "return", from: "10:00", to: "12:30" }] }], reviews: [], invalid: [] } });
       if (db.applyError) return reply(200, { ok: false, error: db.applyError });
       return reply(200, { ok: true, summary: { days: [{ kind: "drops", day: TONIGHT, added: 2, updated: 1 }, { kind: "picks", day: TONIGHT, added: 3, updated: 0 }], drops_rows: 3, picks_rows: 3 } });
     }
