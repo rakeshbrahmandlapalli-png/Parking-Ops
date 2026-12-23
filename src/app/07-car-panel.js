@@ -105,6 +105,7 @@
       if (r.est_time || r.flight_note) det.push(["ARRIVAL", (r.est_time ? "<b>" + esc(r.est_time) + "</b> " : "") + '<span class="hint">' + esc(r.flight_note) + "</span>"]);
       det.push(["SENT", by(r.sent_at, byName(r, "sent_by"))], [r.called_word === "Overstay" ? "OVERSTAY" : "CALLED", by(r.called_at, byName(r, "called_by"))]);
       if (atDesk(r)) det.push(["AT DESK", by(r.desk_at, byName(r, "desk_by"))]);
+      if (r.broken_at) det.push(["BROKEN DOWN", esc(dayShort(r.broken_at)) + " " + by(r.broken_at, byName(r, "broken_by"))]);
       det.push([r.clear_word === "COMPLAINT" ? "COMPLAINT" : "CLEAR", by(r.cleared_at, byName(r, "cleared_by"))]);
     } else {
       det.push(["DROP-OFF", esc(dayShort(r.drop_at) + " " + hhmm(r.drop_at))], ["BACK", esc(dayShort(r.return_at) + " " + hhmm(r.return_at))]);
@@ -166,7 +167,7 @@
     if (!drops && canPickFlight()) pickFlightF = fld('<label for="pickFlightText">' + L("RETURN FLIGHT") + '</label><input id="pickFlightText" value="' + esc(r.flight) + '" autocomplete="off" autocapitalize="characters" maxlength="12" placeholder="e.g. W43451">');
     var docs = docBlockHtml(r);
     var noteF = can("note") ? fld('<label for="noteText">' + L("NOTE") + '</label><textarea id="noteText" maxlength="500">' + esc(r.note) + '</textarea>', true) : "";
-    var extra = "", W = function (t) { return rf ? sentence(t) : t; }, AP = function (on) { return rf ? ' aria-pressed="' + on + '"' : ""; };
+    var extra = "", extra2 = "", W = function (t) { return rf ? sentence(t) : t; }, AP = function (on) { return rf ? ' aria-pressed="' + on + '"' : ""; };
     if (drops) {
       // CALLED and AT DESK here too: the row's button goes CALLED ↔ AT DESK, so CALLED comes off here (part 112).
       if (can("called")) extra += '<button type="button" data-word="called:Called" class="' + (r.called_word === "Called" && r.called_at ? "on" : "") + '"' + AP(r.called_word === "Called" && !!r.called_at) + ">" + W("CALLED") + "</button>";
@@ -175,12 +176,14 @@
         ('<button type="button" data-word="desk:" class="' + (atDesk(r) ? "on dk" : "") + '"' + AP(atDesk(r)) + ">" + W("AT DESK") + "</button>");
       if (can("called")) extra += '<button type="button" data-word="called:Overstay" class="' + (r.called_word === "Overstay" ? "on nb" : "") + '"' + AP(r.called_word === "Overstay") + ">" + W("OVERSTAY") + "</button>";
       if (can("clear")) extra += '<button type="button" data-word="clear:COMPLAINT" class="' + (r.clear_word === "COMPLAINT" ? "on cm" : "") + '"' + AP(r.clear_word === "COMPLAINT") + ">" + W("COMPLAINT") + "</button>";
+      // The yard finds out first, so anyone who can write a note can mark it (part 152).
+      if (can("note") && (!r.cleared_at || r.broken_at)) extra2 = '<button type="button" data-broken class="' + (r.broken_at ? "on bd" : "") + '"' + AP(!!r.broken_at) + ">" + W("BROKEN DOWN") + "</button>";
     } else if (can("intake")) {
       extra += '<button type="button" data-pcall="Called" class="' + (r.pick_called === "Called" ? "on" : "") + '"' + AP(r.pick_called === "Called") + ">" + W("CALLED") + "</button>";
       extra += '<button type="button" data-pcall="New Booking" class="' + (r.pick_called === "New Booking" ? "on nb" : "") + '"' + AP(r.pick_called === "New Booking") + ">" + W("NEW BOOKING") + "</button>";
       if (picksYard()) extra += '<button type="button" data-pnoshow class="' + (r.intake === "No Show" ? "on n" : "") + '"' + AP(r.intake === "No Show") + ">" + W("NO SHOW") + "</button>";
     }
-    var markF = extra ? fld('<label>' + L("MARK AS") + NOW + '</label><div class="pseg">' + extra + "</div>", true) : "";
+    var markF = extra || extra2 ? fld('<label>' + L("MARK AS") + NOW + "</label>" + (extra ? '<div class="pseg">' + extra + "</div>" : "") + (extra2 ? '<div class="pseg pseg2">' + extra2 + "</div>" : ""), true) : "";
     var exitP = drops ? exitPanelHtml(r) : "", pay = (drops ? chargePanelHtml(r) : "") + exitP;
     var early = drops ? earlyHtml(r) : pickEarlyHtml(r);
     // PT photos from when the car came in (PICKS), also on its DROPS row: same booking ref.
@@ -226,7 +229,7 @@
   // documents and photos; the read-only details as text, the boxes Save changes
   // saves as fields, and what saves on a tap marked "Saves when tapped". The same
   // fields, buttons and saves as Operations; only where they sit changes.
-  var CAR_PARK = { MEET: 1, BACK: 1, FLIGHT: 1, ARRIVAL: 1, "DROP-OFF": 1 }, CAR_STAMP = { SENT: 1, CALLED: 1, "AT DESK": 1, OVERSTAY: 1, CLEAR: 1, COMPLAINT: 1 };
+  var CAR_PARK = { MEET: 1, BACK: 1, FLIGHT: 1, ARRIVAL: 1, "DROP-OFF": 1 }, CAR_STAMP = { SENT: 1, CALLED: 1, "AT DESK": 1, OVERSTAY: 1, "BROKEN DOWN": 1, CLEAR: 1, COMPLAINT: 1 };
   function refinedCar(r, head, P) {
     // A detail that has its own box below shows once, in the box.
     var skip = { NAME: 1, CAR: 1, REF: 1 }; if (P.retF) skip.BACK = 1; if (P.dropF) skip["DROP-OFF"] = 1; if (P.flightF) skip.FLIGHT = 1; if (P.exitP) skip["EXIT FEE"] = 1;
@@ -280,7 +283,7 @@
   });
   // Operations' words, sections and two-column boxes for the car panel; the
   // other looks get exactly what they had.
-  var OPS_LABEL = { NAME: "Customer name", CAR: "Car", REF: "Booking reference", "EXIT FEE": "Exit fee", MEET: "Meet", BACK: "Back", FLIGHT: "Flight", ARRIVAL: "Arrival", SENT: "Sent", CALLED: "Called", "AT DESK": "At desk", OVERSTAY: "Overstay", CLEAR: "Clear", COMPLAINT: "Complaint",
+  var OPS_LABEL = { NAME: "Customer name", CAR: "Car", REF: "Booking reference", "EXIT FEE": "Exit fee", MEET: "Meet", BACK: "Back", FLIGHT: "Flight", ARRIVAL: "Arrival", SENT: "Sent", CALLED: "Called", "AT DESK": "At desk", OVERSTAY: "Overstay", "BROKEN DOWN": "Broken down", CLEAR: "Clear", COMPLAINT: "Complaint",
     "DROP-OFF": "Drop-off", REG: "Registration", "BACK DATE AND TIME": "Return date and time", "DROP-OFF DATE AND TIME": "Drop-off date and time", YARD: "Yard", LOCATION: "Location", "FLIGHT NUMBER": "Flight number", "RETURN FLIGHT": "Return flight", "COLLECTION TIME": "Collection time",
     "SCHEDULED LANDING": "Scheduled landing", "COMING BACK": "Coming back", PHONE: "Phone number", NOTE: "Note", "MARK AS": "Mark as", STEPS: "Steps" };
   function L(t) { return isOps() && OPS_LABEL[t] || t; }
@@ -438,6 +441,7 @@
     }
     // A mark pressed with boxes typed in saves them too (closing the panel dropped them); a box that can't be saved stops the mark.
     if (t.dataset.word) { var p = t.dataset.word.split(":"); if (!savePanelEdits(r)) return; tapDrop(r, p[0], p[1]); return $("panel").close(); }
+    if (t.dataset.broken !== undefined) { if (!savePanelEdits(r)) return; if (tapBroken(r)) $("panel").close(); return; }
     if (t.dataset.pcall) { if (!savePanelEdits(r)) return; tapPick(r, "called", t.dataset.pcall); return $("panel").close(); }
     if (t.dataset.pnoshow !== undefined) { if (!savePanelEdits(r)) return; tapPick(r, "intake", "No Show"); return $("panel").close(); }
     if (t.dataset.ptcam !== undefined) return ptCamera(r);

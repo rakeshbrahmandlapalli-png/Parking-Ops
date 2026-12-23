@@ -8,6 +8,8 @@
     if (!rate || r.kind !== "drops" || !r.return_at) return null;
     // A stay made longer in the booking system is charged from the first booked return.
     var ret = londonParts(new Date(r.orig_return_at || r.return_at)), end = londonParts(r.cleared_at ? new Date(r.cleared_at) : new Date());
+    // Broken down (part 152): the days stop when it was marked, whenever it's handed back.
+    if (r.broken_at && (!r.cleared_at || r.broken_at < r.cleared_at)) end = londonParts(new Date(r.broken_at));
     var dayEnd = ((S.company.drops_day_end) || "06:00").slice(0, 5);
     var dates = function (a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 86400000); }, days;
     if (ret.time < dayEnd) {
@@ -27,6 +29,15 @@
     return { days: d ? d.days : 0, amount: +r.charge_agreed, agreed: true, calc: d ? d.amount : 0 };
   }
   function money(n) { n = +n || 0; return "£" + (n % 1 ? n.toFixed(2) : n); }
+  function brokenTag(r) { return brokenDown(r) ? '<span class="tag bd">BROKEN DOWN</span>' : ""; }
+  // BROKEN DOWN on or off. Off again brings the daily charge back, so that asks first.
+  function tapBroken(r) {
+    var on = !r.broken_at, was = chargeDue(r), then = on ? null : chargeDue(Object.assign({}, r, { broken_at: null }));
+    if (then && !r.charge_method && then.amount > (was ? was.amount : 0) && !confirm("Take BROKEN DOWN off " + (r.reg || "this car") + "? The overstay charge goes back to " + money(then.amount) + ". If it's fixed, leave the mark on and press SENT.")) return false;
+    run("set_broken_down", { p_booking: r.id, p_on: on }, r, function (x) { x.broken_at = on ? nowIso() : null; x.broken_by = on ? S.me.id : null; markBy(x, "broken_by"); });
+    toast((r.reg || "Car") + (on ? " marked broken down" : ": broken down taken off"));
+    return true;
+  }
   function chargeTag(r) {
     if (r.charge_method) return ' · <span class="tag pd">' + (r.charge_method === "waived" ? "WAIVED" : money(r.charge_amount) + " " + r.charge_method.toUpperCase()) + "</span>";
     var d = chargeDue(r);
@@ -52,7 +63,7 @@
     }
     if (d.agreed) h += '<div class="chgbox"><b>' + money(d.amount) + " due</b><span>" + esc(r.charge_reason || "agreed") + (d.calc ? " · was " + money(d.calc) + " (" + d.days + (d.days === 1 ? " day" : " days") + ")" : "") + "</span>" +
       (can("clear") ? '<button type="button" class="link" data-chargeagreed="">Undo</button>' : "") + "</div>";
-    else h += '<div class="chgbox"><b>' + money(d.amount) + " due</b><span>" + d.days + (d.days === 1 ? " day" : " days") + " × " + money(S.company.overstay_rate) + (r.cleared_at ? "" : " · so far, still going up") + "</span></div>";
+    else h += '<div class="chgbox"><b>' + money(d.amount) + " due</b><span>" + d.days + (d.days === 1 ? " day" : " days") + " × " + money(S.company.overstay_rate) + (r.cleared_at ? "" : r.broken_at ? " · stopped, broken down" : " · so far, still going up") + "</span></div>";
     if (can("clear")) h += '<div class="when2 chgpay"><input id="chgAmount" type="number" inputmode="decimal" min="0" step="0.01" value="' + d.amount + '" aria-label="Amount">' +
       '<button type="button" data-chargeagreed="set">SET AS DUE</button></div>' +
       '<div class="when2 chgpay"><button type="button" data-charge="cash">CASH</button><button type="button" data-charge="card">CARD</button><button type="button" data-charge="waived">WAIVE</button></div>' +
@@ -131,7 +142,7 @@
         : '<div class="l2" data-open>' + mid + (mid && times ? " · " : "") + times + "</div>" + flightLine(r)) +
       rowTags(r, [flightToCheck(r) ? '<span class="tag ck">' + (/^Not in the timetable/.test(r.flight_note) ? "CHECK MANUALLY"
         : /over 6 h from the booked time/.test(r.flight_note) && r.return_at ? "CHECK FLIGHT · BOOKED " + esc(hhmm(r.return_at)) : "CHECK FLIGHT NO.") + "</span>" : "",
-        over ? '<span class="tag ov">OVERSTAY</span>' : "", cmpl ? '<span class="tag cm">COMPLAINT</span>' : "", chargeTag(r).replace(/^ · /, ""), exitTag(r)]) +
+        brokenTag(r), over && !brokenDown(r) ? '<span class="tag ov">OVERSTAY</span>' : "", cmpl ? '<span class="tag cm">COMPLAINT</span>' : "", chargeTag(r).replace(/^ · /, ""), exitTag(r)]) +
       earlyLine(r) + noteLine(r) + "</div>" + (swipeOnly() ? stepStatus(r) + "</div>" : dropButtons(r, overWord, cmpl) + "</div>");
   }
   function dropButtons(r, overWord, cmpl, extra) {
@@ -149,6 +160,7 @@
     var cls = "";
     if (cmpl || (bang && !r.cleared_at)) cls = " cmpl";
     else if (r.cleared_at) cls = " done";
+    else if (brokenDown(r)) cls = " broke";
     else if (over) cls = " ovst";
     else if (r.called_at) { var w = minsSince(r.called_at); cls = w > LATE_MINS ? " late" : w > WARN_MINS ? " warn" : " called"; }
     if (atDesk(r) && !r.cleared_at) cls += " atdesk";
@@ -173,7 +185,7 @@
       // Not in the day's timetable: the flight may still be on, so the office checks by hand.
       rowTags(r, [flightToCheck(r) ? '<span class="tag ck">' + (/^Not in the timetable/.test(r.flight_note) ? "CHECK MANUALLY"
         : /over 6 h from the booked time/.test(r.flight_note) && r.return_at ? "CHECK FLIGHT · BOOKED " + esc(hhmm(r.return_at)) : "CHECK FLIGHT NO.") + "</span>" : "", canc ? '<span class="tag cx">' + (r.flight_status === "diverted" ? "DIVERTED" : "CANCELLED") + "</span>" : "",
-        over ? '<span class="tag ov">OVERSTAY</span>' : "", cmpl ? '<span class="tag cm">COMPLAINT</span>' : "", chargeTag(r).replace(/^ · /, ""), exitTag(r)]) +
+        brokenTag(r), over && !brokenDown(r) ? '<span class="tag ov">OVERSTAY</span>' : "", cmpl ? '<span class="tag cm">COMPLAINT</span>' : "", chargeTag(r).replace(/^ · /, ""), exitTag(r)]) +
       earlyLine(r) + noteLine(r) + "</div>" +
       // "Show buttons on drops" off (Standard with features): what's done instead of buttons.
       (swipeOnly() ? stepStatus(r) : dropButtons(r, overWord, cmpl)) + "</div>";
@@ -198,7 +210,7 @@
       (eta && eta !== "DELAY" && eta !== booked ? '<span class="eta' + (r.flight_status === "expected" ? " exp" : "") + '">&rarr; ' + esc(eta) + "</span>" : "") + word + "</div>" +
       rowTags(r, [flightToCheck(r) ? '<span class="tag ck">' + (/^Not in the timetable/.test(r.flight_note) ? "CHECK MANUALLY"
         : /over 6 h from the booked time/.test(r.flight_note) && r.return_at ? "CHECK FLIGHT · BOOKED " + esc(hhmm(r.return_at)) : "CHECK FLIGHT NO.") + "</span>" : "",
-        over ? '<span class="tag ov">OVERSTAY</span>' : "", cmpl ? '<span class="tag cm">COMPLAINT</span>' : "", chargeTag(r).replace(/^ · /, ""), exitTag(r)]) +
+        brokenTag(r), over && !brokenDown(r) ? '<span class="tag ov">OVERSTAY</span>' : "", cmpl ? '<span class="tag cm">COMPLAINT</span>' : "", chargeTag(r).replace(/^ · /, ""), exitTag(r)]) +
       earlyLine(r) + noteLine(r) + "</div>" +
       (swipeOnly() ? stepStatus(r) : dropButtons(r, overWord, cmpl)) + "</div>";
   }

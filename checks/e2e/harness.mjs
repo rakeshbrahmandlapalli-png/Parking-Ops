@@ -322,6 +322,10 @@ function rpc(db, fn, a) {
       if (p.id === db.me.id || (p.role === "owner" && db.me.role !== "owner")) throw new Error("You cannot change that person's access.");
       p.extra = a.p_extra || []; return p;
     }
+    case "set_broken_down": {   // part 152
+      const b = row(a.p_booking);
+      b.broken_at = a.p_on ? now() : null; b.broken_by = a.p_on ? "s1" : null; return b;
+    }
     case "tap_drop": {
       // part 98: the name picked on a shared login rides with the stamp.
       function byName(b, c) { b.by_name = { ...(b.by_name || {}) }; if (b[c] && db.me && db.me.acting) b.by_name[c] = db.me.acting; else delete b.by_name[c]; }
@@ -580,8 +584,8 @@ async function backend(ctx, db) {
 }
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const JWT = b64({ alg: "HS256" }) + "." + b64({ sub: "u1", role: "authenticated", exp: 4102444800 }) + ".sig";
-async function phone(browser, db, { signedIn = true, ua, width = 390, noBitmap = false, still = "", pdfLabels = false, stuckBlob = false, touch = false } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height: 844 }, timezoneId: "Europe/London", userAgent: ua, permissions: ["camera"], ...(touch ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : {}) });
+async function phone(browser, db, { signedIn = true, ua, width = 390, noBitmap = false, still = "", pdfLabels = false, stuckBlob = false, touch = false, scale } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height: 844 }, timezoneId: "Europe/London", userAgent: ua, permissions: ["camera"], ...(touch ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : scale ? { deviceScaleFactor: scale } : {}) });
   await backend(ctx, db);
   await ctx.addInitScript(([jwt, signedIn, noBitmap, still, pdfLabels, stuckBlob]) => {
     // Every label the PDF button shows, however quickly it changes.

@@ -23,6 +23,8 @@ html.pboard:not(.dark) .row.late{background:#f4c7c3;}
 html.pboard:not(.dark) .row.done{background:#f3f3f3;}
 html.pboard:not(.dark) .row.cmpl{background:#fce8e6;}
 html.pboard:not(.dark) .row.ovst{background:#fdf0e6;}
+html.pboard .row.broke{box-shadow:inset 4px 0 0 #475569;}
+html.pboard:not(.dark) .row.broke{background:#eef1f5;}
 html.pboard:not(.dark) .row.coll{background:#f1f8ee;}
 html.pboard:not(.dark) .row.nosh{background:#f3f3f3;}
 html.pboard:not(.dark) .row.rtc{background:#fdeceb;}

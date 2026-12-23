@@ -155,6 +155,7 @@ html.cards .row.warn{box-shadow:0 0 0 1.5px #E0A43A;}
 html.cards .row.late,html.cards .row.cmpl{box-shadow:0 0 0 1.5px #C9473B;}
 html.cards .row.atdesk{box-shadow:0 0 0 1.5px #7B4CC2;}
 html.cards .row.ovst{box-shadow:0 0 0 1.5px #E0A43A;}
+html.cards .row.broke{box-shadow:0 0 0 1.5px #64748B;}
 html.cards .row.done,html.cards .row.nosh{opacity:.62;}
 html.cards .row.coll,html.cards .row.rtc{opacity:.8;}
 html.cards .row.flash{box-shadow:0 0 0 2px #E0A43A;}
@@ -267,6 +268,7 @@ html.cards .pseg button{height:46px;border:1px solid var(--btn-line);border-radi
 html.cards .pseg:not(.yard) button.on:not(.nb):not(.cm){background:var(--c-bg);border-color:var(--c-bg);color:var(--c-tx);}
 html.cards .pseg button.on.nb{background:var(--o-bg);border-color:var(--o-bg);color:var(--o-tx);}
 html.cards .pseg button.on.cm{background:var(--r-bg);border-color:var(--r-bg);color:var(--r-tx);}
+html.cards .pseg:not(.yard) button.on.bd:not(.nb):not(.cm){background:#475569;border-color:#475569;color:#fff;}
 html.cards .pbtns button{height:50px;border:1px solid var(--field-line);border-radius:12px;background:var(--btn);color:var(--ink);font:600 15px/1 var(--sans);letter-spacing:0;}
 html.cards .pbtns button.save{background:var(--chrome);border-color:var(--chrome);color:#fff;}
 html.cards.dark .pbtns button.save{background:#2F6FD6;border-color:#2F6FD6;}
