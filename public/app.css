@@ -176,6 +176,9 @@ body.picks{--actw:var(--actwp);}
 .row.done{background:#f3f3f3;}
 .row.cmpl{background:#fce8e6;}
 .row.ovst{background:#fdf0e6;}
+/* BROKEN DOWN (part 152): slate, apart from amber overstays, red complaints and purple AT DESK. */
+.row.broke{background:#eef1f5;box-shadow:inset 4px 0 0 #475569;}
+.sec.broke{background:#dfe4ea;color:#334155;border-color:#c6ced8;}
 .row.coll{background:#f1f8ee;}
 .row.nosh{background:#f3f3f3;}
 .row.rtc{background:#fdeceb;}
@@ -208,6 +211,7 @@ select.code.pick.unset{color:#7a5c00;background:#fff2cc;border:1px dashed #d4a72
 .l2 .eta.exp{color:#b06000;}
 .l2 .tag{color:#1558d6;font-weight:700;}
 .l2 .tag.ov{color:#b06000;}
+.l2 .tag.bd{color:#fff;background:#475569;padding:0 5px;border-radius:4px;}
 .l2 .tag.ea{color:#fff;background:#1155cc;padding:0 5px;border-radius:4px;}
 .l2 .tag.cm{color:#c5221f;}
 .l2 .tag.ld{color:#137333;font-size:10px;}
@@ -339,6 +343,8 @@ dialog.cam{width:100vw!important;max-width:100vw!important;height:100dvh!importa
 .pseg button.on{background:#9fc5e8;border-color:#7aa9d4;color:#0b3d78;}
 .pseg button.on.nb{background:#f9cb9c;border-color:#e0aa73;color:#7a3e00;}
 .pseg button.on.cm{background:#f4c7c3;border-color:#e09b95;color:#8c1d18;}
+.pseg.pseg2{margin-top:6px;}
+.pseg button.on.bd{background:#475569;border-color:#475569;color:#fff;}
 .pseg.yard button{font-size:12px;letter-spacing:.2px;}
 .pseg button.on.y-NY{background:#cfe2f3;border-color:#a8c5e0;color:#1155cc;}
 .pseg button.on.y-CP{background:#ead1dc;border-color:#d4b3c2;color:#a64d79;}

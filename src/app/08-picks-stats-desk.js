@@ -188,6 +188,7 @@
     if (atDesk(r)) { var dw = Math.max(0, Math.floor(minsSince(r.desk_at))); return ['<b class="st-d">At desk <span class="num">' + esc(hhmm(r.desk_at)) + " · " + dw + " min</span></b>" + opsWho(r, "desk_by"),
       r.sent_at ? 'Sent <span class="num">' + esc(hhmm(r.sent_at)) + "</span>" + opsWho(r, "sent_by") : '<span class="num">waiting ' + Math.max(0, Math.floor(minsSince(r.called_at))) + " min</span>"]; }
     if (r.sent_at) return ['<b class="st-s">Sent <span class="num">' + esc(hhmm(r.sent_at)) + "</span></b>" + opsWho(r, "sent_by")];
+    if (brokenDown(r)) return ['<b class="st-b">Broken down</b>' + opsWho(r, "broken_by"), r.called_at ? 'Called <span class="num">' + esc(hhmm(r.called_at)) + "</span>" : ""];
     if (overWord || inOverstayBlock(r)) return ['<b class="st-o">Overstay' + (r.called_at ? ' <span class="num">' + esc(hhmm(r.called_at)) + "</span>" : "") + "</b>"];
     if (r.called_at) { var w = Math.max(0, Math.floor(minsSince(r.called_at))); return ['<b class="st-c">Called <span class="num">' + esc(hhmm(r.called_at)) + "</span></b>" + opsWho(r, "called_by"), '<span class="num">waiting ' + w + " min</span>"]; }
     return ['<span class="st-n">Not called</span>'];
@@ -228,7 +229,7 @@
     if (!noFl && !canc && !landed && r.est_time && r.est_time !== "DELAY") times.push('Est <span class="num">' + esc(r.est_time) + "</span>");
     var ftimes = times.length ? '<span class="ftm">' + times.join(" · ") + "</span>" : r.flight && !noFl && !fstate && !r.sent_at && !r.cleared_at ? '<span class="mut">No times yet</span>' : "";
     var state = opsDropState(r, overWord, cmpl);
-    var extra = [fstate, ftimes, flightToCheck(r) ? '<span class="tag ck">' + checkWord(r) + "</span>" : "", over && !overWord && !inOverstayBlock(r) ? '<span class="tag ov">OVERSTAY</span>' : "",
+    var extra = [fstate, ftimes, flightToCheck(r) ? '<span class="tag ck">' + checkWord(r) + "</span>" : "", over && !overWord && !inOverstayBlock(r) && !brokenDown(r) ? '<span class="tag ov">OVERSTAY</span>' : "",
       chargeTag(r).replace(/^ · /, ""), exitTag(r)].filter(Boolean);
     var notes = earlyLine(r) + noteLine(r);
     return '<div class="row drow' + cls + (S.pending[r.id] ? " busy" : "") + '" data-id="' + r.id + '">' +

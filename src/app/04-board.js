@@ -12,9 +12,11 @@
     return r.intake === "Collected" && !r.pt_at;
   }
   // Earlier days' cars nobody has rung about, or ones marked OVERSTAY.
+  // Marked BROKEN DOWN (part 152) and still here: its own block, out of the TO DO number. SENT takes it on as usual.
+  function brokenDown(r) { return r.kind === "drops" && !!r.broken_at && !r.sent_at && !r.cleared_at; }
   function inOverstayBlock(r) { return r.called_word === "Overstay" || (r.overstay && !r.called_at); }
   // The TO DO number: work nobody has picked up yet. A car already SENT is in hand.
-  function waiting(r) { return outstanding(r) && (r.kind === "picks" || (!r.sent_at && !inOverstayBlock(r))); }
+  function waiting(r) { return outstanding(r) && (r.kind === "picks" || (!r.sent_at && !inOverstayBlock(r) && !brokenDown(r))); }
   // A dashboard queue opened on the board (S.boardQueue): just that queue's cars.
   var QUEUES = {
     called: ["Called, not sent", function (r) { return r.kind === "drops" && !!r.called_at && !r.sent_at && !r.cleared_at && !r.overstay && !inOverstayBlock(r); }],
@@ -377,15 +379,16 @@
     var groups;
     if (sh.kind === "picks") groups = [{ title: "", cls: "", rows: rows }];
     else {
-      var wait = [], main = [], over = [];
+      var wait = [], main = [], over = [], broke = [];
       rows.forEach(function (r) {
-        if (inOverstayBlock(r)) over.push(r);
+        if (brokenDown(r)) broke.push(r);
+        else if (inOverstayBlock(r)) over.push(r);
         else if (r.called_at && !r.cleared_at && !r.sent_at) wait.push(r);   // customer is there, nobody on it yet
         else main.push(r);
       });
       // At the desk first (part 112), then longest wait first.
       wait.sort(function (a, b) { var da = atDesk(a), db = atDesk(b); return da !== db ? (da ? -1 : 1) : da ? (a.desk_at < b.desk_at ? -1 : 1) : a.called_at < b.called_at ? -1 : 1; });
-      groups = [{ title: "NEXT IN QUEUE", cls: " hot", rows: wait }, { title: "COMING UP", cls: "", rows: main }, { title: "OVERSTAYS", cls: " old", note: overNote(over, sh), rows: over }]
+      groups = [{ title: "NEXT IN QUEUE", cls: " hot", rows: wait }, { title: "COMING UP", cls: "", rows: main }, { title: "BROKEN DOWN", cls: " broke", rows: broke }, { title: "OVERSTAYS", cls: " old", note: overNote(over, sh), rows: over }]
         .filter(function (g) { return g.rows.length; });
     }
     if (!S.rows.length) return '<div class="msg">No cars on this sheet.</div>';

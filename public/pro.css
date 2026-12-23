@@ -118,6 +118,7 @@ html.pro .row.late{background:#FDE8E5;box-shadow:inset 3px 0 0 var(--bad);}
 html.pro .row.done{background:#F7F8FA;}
 html.pro .row.cmpl{background:#FDECEA;box-shadow:inset 3px 0 0 var(--bad);}
 html.pro .row.ovst{background:#FFF2E3;box-shadow:inset 3px 0 0 var(--amber);}
+html.pro .row.broke{background:#EEF1F5;box-shadow:inset 3px 0 0 #475569;}
 html.pro .row.coll{background:#EEF7F1;}
 html.pro .row.nosh{background:#F4F5F7;}
 html.pro .row.rtc{background:#FDEEEC;}
@@ -196,6 +197,7 @@ html.pro .pseg button{border:1px solid #C9D0D9;border-radius:var(--r);color:var(
 html.pro .pseg:not(.yard) button.on:not(.nb):not(.cm){background:var(--brand);border-color:var(--brand);color:#fff;}
 html.pro .pseg button.on.nb{background:var(--amber);border-color:var(--amber);color:#fff;}
 html.pro .pseg button.on.cm{background:var(--bad);border-color:var(--bad);color:#fff;}
+html.pro .pseg:not(.yard) button.on.bd:not(.nb):not(.cm){background:#475569;border-color:#475569;}
 html.pro .pbtns button{border:1px solid #C9D0D9;border-radius:var(--r);background:#fff;color:var(--ink);font:700 14px/1 var(--cond);letter-spacing:.08em;}
 html.pro .pbtns button.save{background:var(--chrome);border-color:var(--chrome);color:#fff;}
 html.pro .pbtns button.undo{background:#FDECEA;border-color:#EFB7B1;color:#7A1A13;}
