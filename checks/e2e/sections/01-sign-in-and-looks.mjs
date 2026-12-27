@@ -16,7 +16,7 @@ await scenario(async () => {
   await open(page);
   check("names: the bar shows the login's name until someone picks theirs", (await page.locator("#who").innerText()) === "OFFICE" && await page.locator("#who.can-switch").count() === 1);
   await page.click("#who"); await sleep(300);
-  check("names: tapping the name lists the names on this login", await page.locator("#panel [data-acting]").count() === 3 && /Who's working\?/.test(await page.locator("#panelTitle").innerText()));
+  check("names: tapping the name lists the names on this login", await page.locator("#panel [data-acting]").count() === 3 && /Switch user/.test(await page.locator("#panelTitle").innerText()));
   if (process.env.HELD_SHOTS) await page.screenshot({ path: process.env.HELD_SHOTS + "/switch-desktop.png" });
   await page.click('#panel [data-acting="RAKESH.O"]'); await sleep(500);
   check("names: picking a name switches without signing out", db.calls.some((c) => c.fn === "set_acting" && c.args.p_name === "RAKESH.O") && (await page.locator("#who").innerText()) === "RAKESH.O" && !(await page.locator("#panel").evaluate((d) => d.open)));
@@ -45,11 +45,12 @@ await scenario(async () => {
   if (process.env.HELD_SHOTS) await page.screenshot({ path: process.env.HELD_SHOTS + "/switch-phone.png" });
   check("names: no errors", page.__errors.length === 0, page.__errors);
   await page.context().close();
-  // A person on their own login sees no switcher.
-  const solo = await phone(browser, makeDb());
+  // A driver on their own phone sees no switcher (27 Dec: the office roles get Switch user).
+  const sdb = makeDb(); sdb.me = { ...sdb.me, role: "bongo", name: "SUGU" };
+  const solo = await phone(browser, sdb);
   await open(solo);
   await solo.click("#menuBtn"); await sleep(300);
-  check("names: no Switch name on a personal login", await solo.locator("#menu [data-switchname]").count() === 0 && await solo.locator("#who.can-switch").count() === 0);
+  check("names: no Switch user on a driver's own login", await solo.locator("#menu [data-switchname]").count() === 0 && await solo.locator("#who.can-switch").count() === 0);
   await solo.context().close();
   // The owner sets the names on the office login.
   const odb = makeDb(); odb.staff.push({ id: "s3", name: "OFFICE", role: "manager", active: true, desk_names: [] });

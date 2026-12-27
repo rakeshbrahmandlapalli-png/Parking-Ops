@@ -17,7 +17,7 @@
     document.body.classList.toggle("picks", picks);
     document.body.classList.toggle("on-board", board);
     $("who").textContent = meName().toUpperCase(); $("who").setAttribute("data-role", ROLE_LABEL[S.me.role] || "");
-    if (deskNames().length) { $("who").setAttribute("role", "button"); $("who").setAttribute("tabindex", "0"); $("who").classList.add("can-switch"); }
+    if (canSwitchUser()) { $("who").setAttribute("role", "button"); $("who").setAttribute("tabindex", "0"); $("who").classList.add("can-switch"); }
     else { $("who").removeAttribute("role"); $("who").removeAttribute("tabindex"); $("who").classList.remove("can-switch"); }
     show("homeBtn", !S.platform && !!homeSaved());
     $("clock").textContent = londonParts(new Date()).time;
@@ -94,20 +94,44 @@
   // One login, several people (the office PC, part 97): the names on it, the one working now.
   function deskNames() { return (S.me && S.me.desk_names) || []; }
   function meName() { return (S.me.acting || S.me.name || ""); }
+  // Switch user (27 Dec): everyone on their own login and PIN. Offered on a computer
+  // with more than one person saved, on a shared login, and to the office roles.
+  function canSwitchUser() {
+    return !!S.me && !S.platform && !homeSaved() && (manyPeople() || deskNames().length > 0 || ["owner", "manager", "office"].indexOf(S.me.role) !== -1);
+  }
   function whoSub() {
     return '<p class="sub">' + esc(meName()) + " · " + esc(ROLE_LABEL[S.me.role] || S.me.role) + "</p>" +
-      (deskNames().length ? '<button type="button" class="btn ghost small switchname" data-switchname>Switch name</button>' : "");
+      (canSwitchUser() ? '<button type="button" class="btn ghost small switchname" data-switchname>Switch user</button>' : "");
   }
   function openSwitchName() {
     if ($("menu").open) $("menu").close();
     panelRow = null;
-    $("panelBody").innerHTML = '<h2 id="panelTitle">Who\'s working? <small>' + esc(S.me.name) + "</small></h2>" +
-      '<div class="swname">' + deskNames().map(function (n) {
+    var mine = storedLink(), others = people().filter(function (p) { return p.t !== mine; });
+    // The old names on a shared login stay until the people have their own logins on this computer.
+    var names = deskNames().length && !others.length;
+    $("panelBody").innerHTML = '<h2 id="panelTitle">Switch user <small>' + esc(meName()) + "</small></h2>" +
+      '<div class="swname">' + others.map(function (p) {
+        return '<button type="button" class="btn ghost" data-swuser="' + esc(p.t) + '">' + esc(personName(p)) + "</button>";
+      }).join("") + '<button type="button" class="btn ghost swadd" data-swuser="">+ Add a person to this computer</button></div>' +
+      (names ? '<p class="swhead">Names on this login</p><div class="swname">' + deskNames().map(function (n) {
         var on = n === S.me.acting;
         return '<button type="button" class="btn ghost' + (on ? " on" : "") + '" data-acting="' + esc(n) + '" aria-pressed="' + on + '">' + esc(n) + "</button>";
-      }).join("") + "</div>" +
+      }).join("") + "</div>" : "") +
       '<div class="pbtns"><button type="button" data-close>Close</button></div>';
     if (!$("panel").open) $("panel").showModal();
+  }
+  // Signs the person working out on this device only, then the next one in with their own PIN.
+  async function switchUser(t, btn) {
+    if (S.queue.length) return toast(S.queue.length + " change(s) still saving. Switch when they've gone through.", true);
+    if (S.view === "settings" && !leaveOk()) return;
+    if (btn) btn.disabled = true;
+    await turnOffNotifications(true);
+    if ($("panel").open) $("panel").close();
+    S.me = null; teardown();
+    try { await sb.auth.signOut({ scope: "local" }); } catch (e) {}
+    S.chosen = t || "";
+    if (!t) { only("noLink"); show("linkBack", true); $("linkErr").textContent = ""; $("linkPaste").focus(); return; }
+    showSignIn();
   }
   async function setActing(n, btn) {
     btn.disabled = true;

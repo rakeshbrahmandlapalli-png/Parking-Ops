@@ -5,6 +5,34 @@
     history.replaceState(null, "", location.pathname);
   }
 
+  // ── several people on one computer (the office PC, 27 Dec) ──
+  // Each person signs in with their own link and PIN. The links opened or pasted
+  // here stay on this device with the person's name, so Switch user is: tap your
+  // name, type your PIN. Nobody is picked for you, and nobody can use a name
+  // without its PIN. A phone with one link works as before.
+  var PEOPLE_KEY = "takeoff_people";
+  function people() {
+    try { var l = JSON.parse(localStorage.getItem(PEOPLE_KEY) || "[]"); return Array.isArray(l) ? l.filter(function (p) { return p && /^[A-Za-z0-9_-]{32,64}$/.test(p.t); }) : []; } catch (e) { return []; }
+  }
+  function savePeople(l) { try { localStorage.setItem(PEOPLE_KEY, JSON.stringify(l)); } catch (e) {} }
+  // A name from the sign-in replaces an older link with the same name (a reset link: the old one is dead).
+  function rememberPerson(t, n) {
+    if (!/^[A-Za-z0-9_-]{32,64}$/.test(t || "")) return;
+    var l = people(), hit = l.filter(function (p) { return p.t === t; })[0];
+    if (n) l = l.filter(function (p) { return p.t === t || String(p.n).toUpperCase() !== String(n).toUpperCase(); });
+    if (hit) { if (n) hit.n = n; } else l.push({ t: t, n: n || "" });
+    savePeople(l);
+  }
+  function forgetPerson(t) {
+    savePeople(people().filter(function (p) { return p.t !== t; }));
+    if (storedLink() === t) { try { localStorage.removeItem(LINK_KEY); } catch (e) {} }
+  }
+  function personName(p) { return p.n || "New person"; }
+  function manyPeople() { return people().length > 1; }
+  // Phones from before 27 Dec have just the one link.
+  rememberPerson(storedLink(), "");
+  if (linkFromHash) S.chosen = linkFromHash;
+
   async function start() {
     brandFromServer(location.hostname);
     var setupHash = location.hash.match(/^#setup(?:=([a-z0-9-]{1,60}))?$/);
@@ -20,10 +48,36 @@
     showSignIn();
   }
   function storedLink() { try { return localStorage.getItem(LINK_KEY) || ""; } catch (e) { return ""; } }
+  // The link the PIN is for: the name tapped on a shared computer, else this phone's link.
+  function signInLink() { return manyPeople() ? (S.chosen || "") : storedLink(); }
   function showSignIn(message) {
-    if (storedLink()) { only("pinGate"); $("pinErr").textContent = message || ""; $("pin").value = ""; $("pin").focus(); }
-    else only("noLink");
+    if (!storedLink() && people().length) { try { localStorage.setItem(LINK_KEY, people()[0].t); } catch (e) {} }
+    show("linkBack", people().length > 0);
+    if (!storedLink()) return only("noLink");
+    only("pinGate"); $("pinErr").textContent = message || ""; $("pin").value = "";
+    drawPeople();
   }
+  function drawPeople() {
+    var many = manyPeople(), l = people(), chosen = many ? l.filter(function (p) { return p.t === S.chosen; })[0] : null;
+    $("pinPeople").innerHTML = many ? l.map(function (p) {
+      var on = chosen && p.t === chosen.t;
+      return '<button type="button" class="btn ghost' + (on ? " on" : "") + '" data-person="' + esc(p.t) + '" aria-pressed="' + !!on + '">' + esc(personName(p)) + "</button>";
+    }).join("") + '<button type="button" class="link" data-addperson>+ Add a person</button>' : "";
+    show("pinPeople", many);
+    var ready = !many || !!chosen;
+    $("pinTitle").textContent = many && !chosen ? "Who's signing in?" : "Enter your PIN";
+    $("pinNote").textContent = many ? (chosen ? "Signing in as " + personName(chosen) + "." : "Tap your name, then type your PIN.") : "The 4 numbers the office gave you with your link.";
+    show("pin", ready); show("pinGo", ready);
+    $("forget").textContent = many ? (chosen ? "Remove " + personName(chosen) + " from this computer" : "") : "Not your phone? Remove the link";
+    show("forget", !many || !!chosen);
+    if (ready) $("pin").focus();
+  }
+  $("pinPeople").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.addperson !== undefined) { $("pinErr").textContent = ""; only("noLink"); show("linkBack", true); $("linkPaste").focus(); return; }
+    if (b.dataset.person) { S.chosen = b.dataset.person; $("pinErr").textContent = ""; $("pin").value = ""; drawPeople(); }
+  });
+  $("linkBack").addEventListener("click", function () { $("linkErr").textContent = ""; showSignIn(); });
 
   $("pinForm").addEventListener("submit", async function (e) {
     e.preventDefault();
@@ -31,9 +85,13 @@
     if (!/^\d{4}$/.test(pin)) { $("pinErr").textContent = "Enter your 4-digit PIN."; return; }
     $("pinGo").disabled = true; $("pinErr").textContent = "";
     try {
-      var r = await callFunction("staff-login", { token: storedLink(), pin: pin }, false);
+      var token = signInLink();
+      if (!token) { $("pinErr").textContent = "Tap your name first."; return; }
+      var r = await callFunction("staff-login", { token: token, pin: pin }, false);
       var v = await sb.auth.verifyOtp({ type: "magiclink", token_hash: r.token_hash });
       if (v.error) throw v.error;
+      try { localStorage.setItem(LINK_KEY, token); } catch (e) {}
+      rememberPerson(token, r.name || ""); S.chosen = "";
       await loadApp();
     } catch (err) { $("pinErr").textContent = err.message || String(err); $("pin").value = ""; }
     finally { $("pinGo").disabled = false; }
@@ -53,13 +111,20 @@
     var token = linkFromPaste($("linkPaste").value);
     if (!token) { $("linkErr").textContent = "That isn't a " + brandName() + " link. Copy the whole link the office sent you."; return; }
     try { localStorage.setItem(LINK_KEY, token); } catch (err) { $("linkErr").textContent = "This phone won't let " + brandName() + " save your link. Turn off private browsing and try again."; return; }
+    rememberPerson(token, ""); S.chosen = token;
     $("linkErr").textContent = ""; $("linkPaste").value = "";
     showSignIn();
   });
   $("forget").addEventListener("click", function () {
+    if (manyPeople()) {
+      var p = people().filter(function (x) { return x.t === S.chosen; })[0]; if (!p) return;
+      if (!confirm("Remove " + personName(p) + " from this computer? They'll need their link to sign in here again.")) return;
+      forgetPerson(p.t); S.chosen = ""; return showSignIn();
+    }
     if (!confirm("Remove your " + brandName() + " link from this phone? You'll need the office to send it again.")) return;
+    forgetPerson(storedLink());
     try { localStorage.removeItem(LINK_KEY); localStorage.removeItem(BRAND_KEY); } catch (e) {}
-    only("noLink");
+    only("noLink"); show("linkBack", false);
   });
 
   $("setupForm").addEventListener("submit", async function (e) {
@@ -120,6 +185,8 @@
     }
     if (!S.me || S.me.id !== me.data.id || S.me.company_id !== me.data.company_id) resetNotificationCentre();
     S.me = me.data;
+    // A saved link without a name yet (phones from before 27 Dec): this is whose it is.
+    if (!homeSaved() && people().some(function (p) { return p.t === storedLink() && !p.n; })) rememberPerson(storedLink(), S.me.name);
     sb.rpc("i_am_here").then(function () {}, function () {});
     var res = await Promise.all([
       sb.rpc("my_permissions"),

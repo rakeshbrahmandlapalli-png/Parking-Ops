@@ -296,7 +296,8 @@
     }
     if (t.dataset.signout !== undefined || t.dataset.forget !== undefined) {
       if (S.queue.length && !confirm(S.queue.length + " change(s) haven't saved yet. Sign out anyway?")) return;
-      if (t.dataset.forget !== undefined) { try { localStorage.removeItem(LINK_KEY); localStorage.removeItem(BRAND_KEY); } catch (err) {} }
+      if (t.dataset.forget !== undefined) { forgetPerson(storedLink()); try { localStorage.removeItem(LINK_KEY); localStorage.removeItem(BRAND_KEY); } catch (err) {} }
+      S.chosen = "";
       await turnOffNotifications(true);
       // "Sign out anyway" drops the unsaved changes (notes can hold customer details).
       try { localStorage.removeItem(queueKey()); } catch (err) {}
