@@ -39,6 +39,7 @@
     <input id="linkPaste" type="text" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste your link" aria-label="Personal link">
     <button class="btn brand" id="linkGo">Continue</button>
     <p class="err" id="linkErr" role="alert"></p>
+    <button type="button" class="link hidden" id="linkBack">Back</button>
   </form>
 </section>
 
@@ -46,8 +47,9 @@
 <section class="gate hidden" id="pinGate">
   <form class="gate-box" id="pinForm" novalidate>
     <span class="brand">Parking Ops</span>
-    <h1>Enter your PIN</h1>
-    <p>The 4 numbers the office gave you with your link.</p>
+    <h1 id="pinTitle">Enter your PIN</h1>
+    <p id="pinNote">The 4 numbers the office gave you with your link.</p>
+    <div class="pin-people hidden" id="pinPeople"></div>
     <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="4" pattern="\d{4}" placeholder="• • • •" aria-label="PIN">
     <button class="btn brand" id="pinGo">Sign in</button>
     <p class="err" id="pinErr" role="alert"></p>

@@ -495,6 +495,14 @@ async function backend(ctx, db) {
       if (a.action === "on" || a.action === "off") { const q = db.staff.find((x) => x.id === a.staff_id); q.active = a.action === "on"; return reply(200, { staff_id: q.id, active: q.active }); }
       return reply(400, { error: "not in the test" });
     }
+    // Personal link + PIN: db.logins maps a link to the person it signs in (Switch user tests).
+    if (p.startsWith("/functions/v1/staff-login") && db.logins) {
+      const a = JSON.parse(req.postData() || "{}"); (db.loginCalls = db.loginCalls || []).push(a);
+      const who = db.logins[a.token];
+      if (!who) return reply(401, { error: "That link isn't active. Ask the office for your personal link." });
+      if (a.pin !== "1234") return reply(401, { error: "Wrong PIN. 4 tries left." });
+      db.me = { ...who }; return reply(200, { token_hash: "th", name: who.name });
+    }
     if (p.startsWith("/functions/v1/flights")) {
       const a = JSON.parse(req.postData() || "{}"); (db.flightCalls = db.flightCalls || []).push(a);
       // A driver or terminal sign-in: 2 presses an hour (the real function counts them).
