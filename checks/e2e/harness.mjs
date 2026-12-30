@@ -549,6 +549,7 @@ async function backend(ctx, db) {
     if (p === "/rest/v1/customer_sms") return reply(200, (db.sms || []).filter(t => t.booking_id === String(q.booking_id || "").replace(/^eq\./, "")));
     if (p === "/rest/v1/customer_texts") return reply(200, (db.texts || []).filter((t) => t.booking_id === String(q.booking_id || "").replace(/^eq\./, "")).sort((x, y) => (x.at < y.at ? 1 : -1)));
     if (p === "/rest/v1/flight_runs") return reply(200, db.flightRuns || []);
+    if (p === "/rest/v1/booking_extras") return reply(200, (db.extras || []).filter((x) => !q.ref || x.ref === String(q.ref).replace(/^eq\./, "")));
     if (p === "/rest/v1/aero_worksites" && req.method() !== "GET") {
       db.aeroSites = db.aeroSites || []; const body = JSON.parse(req.postData() || "{}"), id = String(q.id || "").replace(/^eq\./, "");
       (db.siteCalls = db.siteCalls || []).push({ method: req.method(), id, body });

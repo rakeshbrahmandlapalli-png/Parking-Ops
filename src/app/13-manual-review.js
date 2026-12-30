@@ -112,6 +112,8 @@
       if(!r.data||!Array.isArray(r.data.items))throw new Error('The review service returned no booking details. Nothing was imported.');I.plan=r.data;I.batches=batches;I.selected={};I.plan.items.forEach(function(x){if(manualReady(x)) I.selected[x.key]=true;});I.request=crypto.randomUUID();
     }catch(err){I.error=err.message||String(err);}finally{I.checking=false;if(S.imp===I)render();}
   }
+  // Agent, booking date and payment status for the print sheet (setup 153); never stops an import.
+  function saveExtras(rows){var x=(rows||[]).filter(function(r){return r.ref&&r.extra&&(r.extra.agent||r.extra.booked||r.extra.pay);}).map(function(r){return {ref:r.ref,agent:r.extra.agent,booked:r.extra.booked,pay:r.extra.pay};});if(x.length)sb.rpc('booking_extras_save',{p_rows:x}).then(function(){},function(){});}
   async function createSheet() {
     var I=S.imp;if(!I||I.saving||!I.plan)return;
     var selected=manualSelected(I);if(!selected.length)return;
@@ -122,7 +124,7 @@
     try {
       var r=await sb.rpc('reviewed_import_apply',args);
       if(r.error) throw new Error(r.error.message);
-      I.result=r.data;I.stage='done';I.pending=null;S.recentImports=null;S.importHistory=null;
+      I.result=r.data;I.stage='done';I.pending=null;saveExtras(I.real.all);S.recentImports=null;S.importHistory=null;
       await loadSheets();await loadRows();
     }catch(err){I.error=err.message||String(err);I.failed=true;}
     finally{I.saving=false;render();}
