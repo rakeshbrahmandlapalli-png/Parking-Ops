@@ -1,0 +1,11 @@
+/* Print sheet in the car panel (src/app/16-print-sheet.js): every look, scoped to its own classes. */
+#panelBody .prsheet{display:block;margin-top:14px;}
+#panelBody .prsheet-p .prcheck{display:flex;align-items:center;gap:8px;margin:10px 0;font-weight:600;}
+#panelBody .prsheet-p .prcheck input{width:20px;height:20px;margin:0;}
+#panelBody .prsheet-p .prmore{margin-top:16px;}
+#panelBody .prsheet-p .prmore summary{cursor:pointer;font-weight:600;padding:6px 0;}
+#panelBody .prsheet-p .prrow{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px;gap:8px;align-items:end;margin:6px 0;}
+#panelBody .prsheet-p .prrow>span{font-size:13px;align-self:center;overflow-wrap:anywhere;}
+#panelBody .prsheet-p .prn{display:flex;flex-direction:column;gap:2px;margin:0;font-size:11px;}
+#panelBody .prsheet-p .prn input{width:100%;min-width:0;box-sizing:border-box;padding:6px;}
+#panelBody .prsheet-p .pbtns{flex-wrap:wrap;}
