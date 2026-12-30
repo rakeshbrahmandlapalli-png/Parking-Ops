@@ -35,8 +35,9 @@ for (const theme of process.env.PRINT_LOOK ? [process.env.PRINT_LOOK === "standa
       check(name("prints the booking as a PDF"), /^%PDF-1\.4/.test(pdf) && /\(AF63WWH\) Tj/.test(pdf) && /\(MASON\) Tj/.test(pdf) && /\(W43451\) Tj/.test(pdf) && /\(VW GOLF\) Tj/.test(pdf) && /\(07868 615571\) Tj/.test(pdf) && /\(15:00\) Tj/.test(pdf) && /\(Keys in glovebox\) Tj/.test(pdf), pdf.slice(0, 300));
       check(name("Agent, Booking Date, Valet Type and Outstanding Balance print on both halves"), ["L4PG", "21-12-2026", "PAID", "paid"].every((w) => (pdf.match(new RegExp("\\(" + w + "\\) Tj", "g")) || []).length === 2) &&
         pdf.includes(mm(51) + " " + (841.89 - 61 * 72 / 25.4).toFixed(2) + " Td (L4PG) Tj") && pdf.includes(mm(53) + " " + (841.89 - 257.4 * 72 / 25.4).toFixed(2) + " Td (paid) Tj"), pdf.match(/.*(L4PG|PAID|paid|21-12).*/g));
-      check(name("A4, Helvetica 14 like the old print"), /MediaBox \[0 0 595\.276 841\.89\]/.test(pdf) && /\/BaseFont \/Helvetica/.test(pdf) && /\/F1 14\.00 Tf/.test(pdf));
-      check(name("a black box with Level 0 in white where Level 3 is"), pdf.includes("0 g " + mm(139.3) + " " + (841.89 - 245.2 * 72 / 25.4).toFixed(2) + " " + mm(11.6) + " " + mm(4.4) + " re f") && /1 g BT \/F1 10\.00 Tf [\d.]+ [\d.]+ Td \(Level 0\) Tj/.test(pdf), pdf.match(/.*re f.*/g));
+      check(name("A4, Helvetica 16 (a little bigger than the old print)"), /MediaBox \[0 0 595\.276 841\.89\]/.test(pdf) && /\/BaseFont \/Helvetica /.test(pdf) && /\/F1 16\.00 Tf/.test(pdf));
+      check(name("the reg is bold on both halves"), /\/BaseFont \/Helvetica-Bold/.test(pdf) && (pdf.match(/\/F2 16\.00 Tf [\d.]+ [\d.]+ Td \(AF63WWH\) Tj/g) || []).length === 2 && !/\/F2 16\.00 Tf [\d.]+ [\d.]+ Td \(MASON\)/.test(pdf));
+      check(name("a black box with Level 0 in white where Level 3 is"), pdf.includes("0 g " + mm(139.3) + " " + (841.89 - 247.7 * 72 / 25.4).toFixed(2) + " " + mm(11.6) + " " + mm(4.4) + " re f") && /1 g BT \/F1 10\.00 Tf [\d.]+ [\d.]+ Td \(Level 0\) Tj/.test(pdf), pdf.match(/.*re f.*/g));
       check(name("the customer's half has the ref and Our ref is the reg"), (pdf.match(/\(P2\) Tj/g) || []).length === 2 && (pdf.match(/\(AF63WWH\) Tj/g) || []).length === 2);
       check(name("the PDF's xref points at its objects"), (() => { const x = +pdf.match(/startxref\n(\d+)/)[1]; return pdf.slice(x, x + 4) === "xref"; })());
       // Line it up: everything 2 mm right, the box 1 mm down; kept on this computer.
@@ -44,16 +45,16 @@ for (const theme of process.env.PRINT_LOOK ? [process.env.PRINT_LOOK === "standa
       await page.click("[data-printtest]"); await sleep(300);
       const t = await lastPdf(page);
       check(name("the moves are used"), t.includes("0 g " + mm(141.3) + " " + (841.89 - 246.2 * 72 / 25.4).toFixed(2) + " "), t.match(/.*re f.*/g));
-      check(name("the test print names every place in red and has a ruler"), /1 0 0 rg BT \/F1 14\.00 Tf [\d.]+ [\d.]+ Td \(Booking From\) Tj/.test(t) && /\(290\) Tj/.test(t));
+      check(name("the test print names every place in red and has a ruler"), /1 0 0 rg BT \/F1 16\.00 Tf [\d.]+ [\d.]+ Td \(Booking From\) Tj/.test(t) && /\(290\) Tj/.test(t));
       if (SHOTS && !theme && width > 900) fs.writeFileSync(`${SHOTS}/test-print.pdf`, t);
       await page.fill("#prK", "102.5"); await page.click("[data-printgo]"); await sleep(300);
       const sc = await lastPdf(page);
-      check(name("Scale grows the page about its middle"), sc.includes("0 g " + mm(105 + (141.3 - 2 - 105) * 1.025 + 2) + " ") && /\/F1 14\.35 Tf/.test(sc), sc.match(/.*re f.*/g));
+      check(name("Scale grows the page about its middle"), sc.includes("0 g " + mm(105 + (141.3 - 2 - 105) * 1.025 + 2) + " ") && /\/F1 16\.40 Tf/.test(sc), sc.match(/.*re f.*/g));
       await page.click("[data-printcover]"); await sleep(300);
       const only = await lastPdf(page);
       check(name("Level 0 only prints just the box"), /re f/.test(only) && !/AF63WWH/.test(only));
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("takeoff_print_sheet")));
-      check(name("kept on this computer"), saved.dx === 2 && saved.cover.y === 241.8 && saved.k === 102.5, saved);
+      check(name("kept on this computer"), saved.dx === 2 && saved.cover.y === 241.8 && saved.k === 102.5 && saved.size === undefined, saved);
       await page.uncheck("#prCover"); await page.click("[data-printgo]"); await sleep(300);
       check(name("Level 0 can be switched off"), !/re f/.test(await lastPdf(page)));
       await page.click("[data-printreset]"); await sleep(300);

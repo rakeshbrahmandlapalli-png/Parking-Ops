@@ -25,8 +25,9 @@
       // Valet Type as the booking site prints it: these agents' customers pay to leave, the rest don't.
       paidAgents: /^L4P/i, valetPaid: "PAID", valetFree: "FREE up to 15 mins",
       // "Level 3" in Step 3 ("…inside the Multi-Storey Car Park, Level 3").
-      cover: { x: 139.3, y: 240.8, w: 11.6, h: 4.4, pt: 10, text: "Level 0" },
-      pt: 14
+      cover: { x: 139.3, y: 243.3, w: 11.6, h: 4.4, pt: 10, text: "Level 0" },
+      // 16 pt (user, 30 Dec: "font size little more"; the booking site printed 14), the reg in bold.
+      pt: 16, bold: { reg: 1, ref2: 1 }
     }
   };
   var PRINT_KEY = "takeoff_print_sheet";
@@ -38,13 +39,13 @@
     try { saved = JSON.parse(localStorage.getItem(PRINT_KEY) || "{}") || {}; } catch (e) { saved = {}; }
     var pos = {}; st.fields.forEach(function (f) { var p = (saved.fields || {})[f[0]]; pos[f[0]] = p && isFinite(p[0]) && isFinite(p[1]) ? [+p[0], +p[1]] : [f[2], f[3]]; });
     var c = Object.assign({}, st.cover, saved.cover || {});
-    return { dx: +saved.dx || 0, dy: +saved.dy || 0, k: +saved.k || 100, pt: +saved.pt || st.pt, cover: saved.coverOn !== false, box: c, pos: pos };
+    return { dx: +saved.dx || 0, dy: +saved.dy || 0, k: +saved.k || 100, pt: +saved.size || st.pt, cover: saved.coverOn !== false, box: c, pos: pos };
   }
   function printSave(cfg) {
     var st = printStock(), fields = {};
     st.fields.forEach(function (f) { var p = cfg.pos[f[0]]; if (p[0] !== f[2] || p[1] !== f[3]) fields[f[0]] = p; });
     var cover = {}; ["x", "y", "w", "h", "pt", "text"].forEach(function (k) { if (cfg.box[k] !== st.cover[k]) cover[k] = cfg.box[k]; });
-    localStorage.setItem(PRINT_KEY, JSON.stringify({ dx: cfg.dx, dy: cfg.dy, k: cfg.k, pt: cfg.pt, coverOn: cfg.cover, cover: cover, fields: fields }));
+    localStorage.setItem(PRINT_KEY, JSON.stringify({ dx: cfg.dx, dy: cfg.dy, k: cfg.k, size: cfg.pt !== st.pt ? cfg.pt : undefined, coverOn: cfg.cover, cover: cover, fields: fields }));
   }
   function printDate(ts) { if (!ts) return ""; var k = londonParts(new Date(ts)).key.split("-"); return k[2] + "-" + k[1] + "-" + k[0]; }
   // Agent, booking date and payment status by reference, read when the print panel opens (setup 153).
@@ -94,11 +95,11 @@
     // A scale over 100 makes up for a print shrunk about the page's middle; then the moves.
     function X(mm) { return ((105 + (mm - 105) * k + cfg.dx) * PT).toFixed(2); }
     function Y(mm) { return (841.89 - (148.5 + (mm - 148.5) * k + cfg.dy) * PT).toFixed(2); }
-    function text(x, y, t, pt, grey) { ops.push((grey || "0") + " g BT /F1 " + (pt * k).toFixed(2) + " Tf " + X(x) + " " + Y(y) + " Td " + pdfStr(t) + " Tj ET"); }
+    function text(x, y, t, pt, grey, f) { ops.push((grey || "0") + " g BT /" + (f || "F1") + " " + (pt * k).toFixed(2) + " Tf " + X(x) + " " + Y(y) + " Td " + pdfStr(t) + " Tj ET"); }
     if (mode !== "cover") st.fields.forEach(function (f) {
       var t = test ? f[1] : v[f[0]], p = cfg.pos[f[0]]; if (!t) return;
       if (test) ops.push("1 0 0 RG 0.5 w " + X(p[0]) + " " + Y(p[1]) + " m " + X(p[0] + 30) + " " + Y(p[1]) + " l S"), ops.push("1 0 0 rg BT /F1 " + (cfg.pt * k).toFixed(2) + " Tf " + X(p[0]) + " " + Y(p[1]) + " Td " + pdfStr(t) + " Tj ET");
-      else text(p[0], p[1], t, cfg.pt);
+      else text(p[0], p[1], t, cfg.pt, "", st.bold && st.bold[f[0]] ? "F2" : "");
     });
     // A printer has no white ink, so a white box can't hide "Level 3": a black box with Level 0 in white does.
     if (cfg.cover || mode === "cover") {
@@ -112,14 +113,15 @@
   // The PDF: one page per drawing (Print all puts every car of a PICKS day in one file).
   function printPdf(r, cfg, mode) { return printDoc([printPage(r, cfg, mode)]); }
   function printDoc(bodies) {
-    var n = bodies.length, font = 3 + 2 * n, kids = [], objs = ["<< /Type /Catalog /Pages 2 0 R >>", ""];
+    var n = bodies.length, font = 3 + 2 * n, bold = font + 1, kids = [], objs = ["<< /Type /Catalog /Pages 2 0 R >>", ""];
     bodies.forEach(function (body, i) {
       var pg = 3 + 2 * i; kids.push(pg + " 0 R");
-      objs.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.276 841.89] /Resources << /Font << /F1 " + font + " 0 R >> >> /Contents " + (pg + 1) + " 0 R >>");
+      objs.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.276 841.89] /Resources << /Font << /F1 " + font + " 0 R /F2 " + bold + " 0 R >> >> /Contents " + (pg + 1) + " 0 R >>");
       objs.push("<< /Length " + body.length + " >>\nstream\n" + body + "\nendstream");
     });
     objs[1] = "<< /Type /Pages /Kids [" + kids.join(" ") + "] /Count " + n + " >>";
     objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+    objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
     var out = "%PDF-1.4\n", at = [];
     objs.forEach(function (o, i) { at.push(out.length); out += (i + 1) + " 0 obj\n" + o + "\nendobj\n"; });
     var xref = out.length;
