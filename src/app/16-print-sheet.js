@@ -88,7 +88,8 @@
   function helvWidth(t, pt) { var w = 0; for (var i = 0; i < t.length; i++) w += HELV_W[t[i]] || 556; return w / 1000 * pt; }
   // A PDF string: Latin-1 only, brackets and backslashes escaped.
   function pdfStr(t) { return "(" + String(t).replace(/[^\x20-\x7e\xa0-\xff]/g, "?").replace(/([()\\])/g, "\\$1") + ")"; }
-  function printPdf(r, cfg, mode) {
+  // One page's drawing: the booking (or the test names) and the Level 0 box.
+  function printPage(r, cfg, mode) {
     var st = printStock(), b = cfg.box, v = r ? printValues(r) : {}, test = mode === "test", k = (cfg.k || 100) / 100, ops = [];
     // A scale over 100 makes up for a print shrunk about the page's middle; then the moves.
     function X(mm) { return ((105 + (mm - 105) * k + cfg.dx) * PT).toFixed(2); }
@@ -106,10 +107,19 @@
       text(b.x + (b.w - tw) / 2, b.y + (b.h + cap) / 2, b.text, b.pt, "1");
     }
     if (test) for (var i = 10; i <= 290; i += 10) { ops.push("1 0 0 RG 0.3 w " + X(0) + " " + Y(i) + " m " + X(8) + " " + Y(i) + " l S"); ops.push("1 0 0 rg BT /F1 6 Tf " + X(1) + " " + Y(i - 0.8) + " Td " + pdfStr(i) + " Tj ET"); }
-    var body = ops.join("\n");
-    var objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.276 841.89] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
-      "<< /Length " + body.length + " >>\nstream\n" + body + "\nendstream", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"];
+    return ops.join("\n");
+  }
+  // The PDF: one page per drawing (Print all puts every car of a PICKS day in one file).
+  function printPdf(r, cfg, mode) { return printDoc([printPage(r, cfg, mode)]); }
+  function printDoc(bodies) {
+    var n = bodies.length, font = 3 + 2 * n, kids = [], objs = ["<< /Type /Catalog /Pages 2 0 R >>", ""];
+    bodies.forEach(function (body, i) {
+      var pg = 3 + 2 * i; kids.push(pg + " 0 R");
+      objs.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.276 841.89] /Resources << /Font << /F1 " + font + " 0 R >> >> /Contents " + (pg + 1) + " 0 R >>");
+      objs.push("<< /Length " + body.length + " >>\nstream\n" + body + "\nendstream");
+    });
+    objs[1] = "<< /Type /Pages /Kids [" + kids.join(" ") + "] /Count " + n + " >>";
+    objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
     var out = "%PDF-1.4\n", at = [];
     objs.forEach(function (o, i) { at.push(out.length); out += (i + 1) + " 0 obj\n" + o + "\nendobj\n"; });
     var xref = out.length;
@@ -118,12 +128,13 @@
     return out;
   }
   // Opens the PDF to print, as the booking site's print did; a blocked window downloads it instead.
-  function printSheet(r, mode) {
-    var pdf = printPdf(r, printCfg(), mode), bytes = new Uint8Array(pdf.length);
+  function printSheet(r, mode, ready, file, win) {
+    var pdf = ready || printPdf(r, printCfg(), mode), bytes = new Uint8Array(pdf.length);
     for (var i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 255;
     var url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-    var w = window.open(url, "_blank");
-    if (!w) { var a = document.createElement("a"); a.href = url; a.download = (r && r.reg || "sheet") + "-sheet.pdf"; document.body.appendChild(a); a.click(); a.remove(); }
+    var w = win || window.open(url, "_blank");
+    if (win) { try { win.location.href = url; } catch (e) { w = null; } }
+    if (!w) { var a = document.createElement("a"); a.href = url; a.download = file || (r && r.reg || "sheet") + "-sheet.pdf"; document.body.appendChild(a); a.click(); a.remove(); }
     setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
   }
   // In the car panel: the button, and the positions to line it up.
@@ -165,4 +176,32 @@
     if (t.dataset.printcover !== undefined) { printRead(); printSheet(null, "cover"); return true; }
     if (t.dataset.printreset !== undefined) { if (!confirm("Put every position back to the first guess?")) return true; localStorage.removeItem(PRINT_KEY); openPrintPanel(r); return true; }
     return false;
+  }
+  // Print all (user, 30 Dec: "can I print all the picks at a time … the 31st pick dockets"): every car on the open
+  // PICKS sheet in one PDF, a page each, in drop-off order, with this computer's line-up and the Level 0 box.
+  function printAllCars() { return (S.rows || []).filter(function (r) { return !r.removed_at; }).slice().sort(function (a, b) { return String(a.drop_at || "").localeCompare(String(b.drop_at || "")) || String(a.reg || "").localeCompare(String(b.reg || "")); }); }
+  function canPrintAll(sh) { return !!(sh && sh.kind === "picks" && printStock() && (can("import") || can("intake")) && printAllCars().length); }
+  function printAllHtml(sh, icon) { return canPrintAll(sh) ? '<button type="button" data-printall>' + (icon || "") + "<span>Print all sheets (" + printAllCars().length + ")</span></button>" : ""; }
+  // The agent, booking date and payment for every car, 100 references a request.
+  async function loadPrintExtras(cars) {
+    var refs = cars.map(function (r) { return r.ref; }).filter(function (x, i, a) { return x && !PRINT_EXTRA[x] && a.indexOf(x) === i; });
+    for (var i = 0; i < refs.length; i += 100) {
+      var part = refs.slice(i, i + 100), res = await sb.from("booking_extras").select("ref, agent, booked, pay").in("ref", part);
+      if (res.error) return;
+      part.forEach(function (ref) { PRINT_EXTRA[ref] = { none: true }; });
+      (res.data || []).forEach(function (x) { PRINT_EXTRA[x.ref] = x; });
+    }
+  }
+  async function printAll(btn) {
+    var sh = sheet(), cars = printAllCars(); if (!canPrintAll(sh)) return;
+    if (!confirm("Print " + cars.length + " sheets for " + sheetLabel(sh) + "?\n\nOne PDF, a page for each car, in drop-off order.")) return;
+    // The window opens now, while the tap still counts, and gets the PDF once the details are read.
+    var win = window.open("", "_blank");
+    if (btn) btn.disabled = true;
+    try {
+      await loadPrintExtras(cars);
+      var cfg = printCfg();
+      printSheet(null, "data", printDoc(cars.map(function (r) { return printPage(r, cfg, "data"); })), "picks-" + sh.day + "-sheets.pdf", win);
+    } catch (e) { if (win) win.close(); toast("Couldn't make the sheets: " + (e && e.message || e), true); }
+    finally { if (btn) btn.disabled = false; }
   }

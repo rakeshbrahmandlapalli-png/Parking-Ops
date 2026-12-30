@@ -7,7 +7,7 @@ import { check, sleep, makeDb, phone, open, scenario, browser, iso, TONIGHT, pic
 const SHOTS = process.env.PRINT_SHOTS;
 const LOOKS = [null, "pro", "cards", "premium", "board", "stdplus", "ops", "ops-refined"];
 // Print opens a PDF (as the booking site's print did): the test keeps what window.open was given and reads it.
-const catchOpen = (page) => page.evaluate(() => { window.__opened = []; window.open = (u) => { window.__opened.push(u); return {}; }; });
+const catchOpen = (page) => page.evaluate(() => { window.__opened = []; window.open = (u) => { if (u) window.__opened.push(u); return { location: { set href(x) { window.__opened.push(x); } }, close() {} }; }; });
 const lastPdf = (page) => page.evaluate(async () => { const u = window.__opened[window.__opened.length - 1]; return u ? await (await fetch(u)).text() : ""; });
 const mm = (v) => (v * 72 / 25.4).toFixed(2);
 for (const theme of process.env.PRINT_LOOK ? [process.env.PRINT_LOOK === "standard" ? null : process.env.PRINT_LOOK] : LOOKS) {
@@ -96,4 +96,56 @@ await scenario(async () => {
   await open(page); await pickKind(page, "drops"); await sleep(400);
   await page.locator('#main .row[data-id="b1"] .reg').click(); await sleep(300);
   check("Print sheet: not for view-only", (await page.locator("#panelBody [data-printsheet]").count()) === 0);
+});
+// Print all (user, 30 Dec: "can I print all the picks at a time"): Menu → This sheet → Print all sheets on a PICKS day,
+// one PDF with a page per car in drop-off order, the agent and booking date read for every car at once.
+for (const theme of process.env.PRINT_LOOK ? [process.env.PRINT_LOOK === "standard" ? null : process.env.PRINT_LOOK] : LOOKS) {
+  for (const [width, role] of [[390, "office"], [1440, "office"], [390, "bongo"]]) {
+    if (role === "bongo" && theme && theme !== "ops") continue;
+    await scenario(async () => {
+      const db = makeDb(); if (theme) db.company.brand = { ...(db.company.brand || {}), theme };
+      if (role !== "office") db.me = { ...db.me, role };
+      db.extras = [{ ref: "P2", agent: "L4PG", booked: "2026-12-21", pay: "Payment Success" }, { ref: "P3", agent: "HES", booked: "2026-12-28", pay: "Payment Success" }];
+      const page = await phone(browser, db, { width, scale: SHOTS ? 2 : 1 });
+      const look = (theme || "standard") + " " + width + " " + role, name = (t) => "Print all (" + look + "): " + t;
+      let ask = ""; page.on("dialog", (d) => { ask = d.message(); d.accept().catch(() => {}); });
+      await open(page); await pickKind(page, "picks"); await sleep(400);
+      const cars = await page.evaluate(() => document.querySelectorAll("#main .row[data-id]").length);
+      const menu = async () => { const b = page.locator('#bnav [data-bn="menuBtn"]'); if (await b.count() && await b.isVisible()) await b.click(); else await page.click("#menuBtn"); await page.waitForSelector("#menu[open]"); await sleep(300); };
+      await menu();
+      const btn = page.locator("#menuBody [data-printall]");
+      check(name("the menu has Print all sheets with the number of cars"), (await btn.count()) === 1 && (await btn.textContent()).trim() === "Print all sheets (4)", await btn.count() && await btn.textContent());
+      if (SHOTS && role === "office" && (!theme || theme === "ops")) await btn.evaluate((e) => e.scrollIntoView({ block: "center" })), await page.screenshot({ path: `${SHOTS}/menu-print-all-${theme || "standard"}-${width}.png` });
+      await catchOpen(page);
+      db.extrasCalls = [];
+      await btn.scrollIntoViewIfNeeded(); await btn.click(); await sleep(800);
+      check(name("asks first, naming the sheet and the count"), /^Print 4 sheets for /.test(ask), ask);
+      check(name("reads every car's agent and date in one request"), db.extrasCalls.length === 1 && /^in\.\(/.test(db.extrasCalls[0]) && ["R4", "P2", "P3", "P4"].every((r) => db.extrasCalls[0].includes(r)), db.extrasCalls);
+      const pdf = await page.evaluate(async () => { const w = window.__opened; const u = w[w.length - 1]; return u ? await (await fetch(u)).text() : ""; });
+      // The window is opened at the tap (blank) and then given the PDF: the stub keeps both.
+      const pages = (pdf.match(/\/Type \/Page /g) || []).length;
+      check(name("one PDF, a page per car"), /^%PDF-1\.4/.test(pdf) && pages === 4 && /\/Count 4 >>/.test(pdf) && pages === cars, { pages, cars, head: pdf.slice(0, 200) });
+      const at = (w) => pdf.indexOf("(" + w + ") Tj");
+      check(name("in drop-off order"), at("DY16MYO") < at("AF63WWH") && at("AF63WWH") < at("SF15LUA") && at("SF15LUA") < at("HJ12PGK"));
+      check(name("each page has its own agent and valet type"), (pdf.match(/\(PAID\) Tj/g) || []).length === 2 && (pdf.match(/\(FREE up to 15 mins\) Tj/g) || []).length === 2 && (pdf.match(/\(HES\) Tj/g) || []).length === 2);
+      check(name("the Level 0 box on every page"), (pdf.match(/re f/g) || []).length === 4);
+      check(name("the PDF's xref points at its objects"), (() => { const x = +pdf.match(/startxref\n(\d+)/)[1]; const offs = [...pdf.slice(x).matchAll(/(\d{10}) 00000 n/g)].map((m) => +m[1]); return pdf.slice(x, x + 4) === "xref" && offs.every((o, i) => pdf.startsWith((i + 1) + " 0 obj", o)); })());
+      if (SHOTS && !theme && width > 900) fs.writeFileSync(`${SHOTS}/print-all.pdf`, pdf);
+      check(name("no errors"), page.__errors.length === 0, page.__errors);
+    });
+  }
+}
+// Not on DROPS, and not for view-only.
+await scenario(async () => {
+  const page = await phone(browser, makeDb(), { width: 390 });
+  await open(page); await pickKind(page, "drops"); await sleep(400);
+  await page.click("#menuBtn"); await page.waitForSelector("#menu[open]"); await sleep(200);
+  check("Print all: not on a DROPS sheet", (await page.locator("#menuBody [data-printall]").count()) === 0);
+});
+await scenario(async () => {
+  const db = makeDb(); db.me = { ...db.me, role: "view" }; db.perms = {};
+  const page = await phone(browser, db, { width: 390 });
+  await open(page); await pickKind(page, "picks"); await sleep(400);
+  await page.click("#menuBtn"); await page.waitForSelector("#menu[open]"); await sleep(200);
+  check("Print all: not for view-only", (await page.locator("#menuBody [data-printall]").count()) === 0);
 });
