@@ -7749,7 +7749,7 @@
   // ── Print sheet (user, 30 Dec) ─────────────
   // TakeOff's pre-printed APL Meet & Greet sheets: the booking is printed onto
   // the stock from the car panel. Step 3 on the stock says "Level 3"; it should
-  // be "Level 0", so the print puts a white box with "Level 0" over it. Where
+  // be "Level 0", so the print puts a black box with "Level 0" in white over it. Where
   // each thing goes is in mm from the left edge and the top of the page, kept
   // on this computer (each printer feeds a little differently): calibrate once
   // on a test copy. No database change.
@@ -7769,7 +7769,7 @@
       ],
       // "Level 3" in Step 3 ("…inside the Multi-Storey Car Park, Level 3").
       cover: { x: 139.3, y: 240.8, w: 11.6, h: 4.4, pt: 10, text: "Level 0" },
-      pt: 12
+      pt: 14
     }
   };
   var PRINT_KEY = "takeoff_print_sheet";
@@ -7781,13 +7781,13 @@
     try { saved = JSON.parse(localStorage.getItem(PRINT_KEY) || "{}") || {}; } catch (e) { saved = {}; }
     var pos = {}; st.fields.forEach(function (f) { var p = (saved.fields || {})[f[0]]; pos[f[0]] = p && isFinite(p[0]) && isFinite(p[1]) ? [+p[0], +p[1]] : [f[2], f[3]]; });
     var c = Object.assign({}, st.cover, saved.cover || {});
-    return { dx: +saved.dx || 0, dy: +saved.dy || 0, pt: +saved.pt || st.pt, cover: saved.coverOn !== false, box: c, pos: pos };
+    return { dx: +saved.dx || 0, dy: +saved.dy || 0, k: +saved.k || 100, pt: +saved.pt || st.pt, cover: saved.coverOn !== false, box: c, pos: pos };
   }
   function printSave(cfg) {
     var st = printStock(), fields = {};
     st.fields.forEach(function (f) { var p = cfg.pos[f[0]]; if (p[0] !== f[2] || p[1] !== f[3]) fields[f[0]] = p; });
     var cover = {}; ["x", "y", "w", "h", "pt", "text"].forEach(function (k) { if (cfg.box[k] !== st.cover[k]) cover[k] = cfg.box[k]; });
-    localStorage.setItem(PRINT_KEY, JSON.stringify({ dx: cfg.dx, dy: cfg.dy, pt: cfg.pt, coverOn: cfg.cover, cover: cover, fields: fields }));
+    localStorage.setItem(PRINT_KEY, JSON.stringify({ dx: cfg.dx, dy: cfg.dy, k: cfg.k, pt: cfg.pt, coverOn: cfg.cover, cover: cover, fields: fields }));
   }
   function printDate(ts) { if (!ts) return ""; var k = londonParts(new Date(ts)).key.split("-"); return k[2] + "-" + k[1] + "-" + k[0]; }
   // What goes on each line: only what the booking has (no agent, model, colour or valet type here).
@@ -7798,32 +7798,52 @@
     v.from2 = v.from; v.drop2 = v.drop; v.to2 = v.to; v.collect2 = v.collect; v.ref2 = v.reg; v.aref2 = v.ref; v.name2 = v.name; v.tel2 = v.tel;
     return v;
   }
-  // The page: A4, no margins, everything placed in mm. test = outlines and a mm ruler, to line it up.
-  function printHtml(r, cfg, mode) {
-    var st = printStock(), b = cfg.box, v = r ? printValues(r) : {}, test = mode === "test";
-    function at(x, y) { return "left:" + (x + cfg.dx).toFixed(1) + "mm;top:" + (y + cfg.dy).toFixed(1) + "mm"; }
-    var out = "";
+  // The page as a PDF, like the booking site's own print (TCPDF, Helvetica 14): a PDF prints at its
+  // real size where a web page is often shrunk to fit (the 30 Dec test print came out at about 97.5%).
+  // A4 in points, the origin at the bottom left. test = each value's name in red on its line and a mm ruler.
+  var PT = 72 / 25.4;
+  // Helvetica widths (1/1000 em), for centring Level 0 in its box; anything else counts as 556.
+  var HELV_W = { " ": 278, "0": 556, "1": 556, "2": 556, "3": 556, "4": 556, "5": 556, "6": 556, "7": 556, "8": 556, "9": 556, L: 556, e: 556, v: 500, l: 222, i: 222, r: 333, s: 500, a: 556, o: 556, n: 556, t: 278, u: 556, E: 667, G: 778, V: 667, O: 778, R: 722, F: 611, T: 611 };
+  function helvWidth(t, pt) { var w = 0; for (var i = 0; i < t.length; i++) w += HELV_W[t[i]] || 556; return w / 1000 * pt; }
+  // A PDF string: Latin-1 only, brackets and backslashes escaped.
+  function pdfStr(t) { return "(" + String(t).replace(/[^\x20-\x7e\xa0-\xff]/g, "?").replace(/([()\\])/g, "\\$1") + ")"; }
+  function printPdf(r, cfg, mode) {
+    var st = printStock(), b = cfg.box, v = r ? printValues(r) : {}, test = mode === "test", k = (cfg.k || 100) / 100, ops = [];
+    // A scale over 100 makes up for a print shrunk about the page's middle; then the moves.
+    function X(mm) { return ((105 + (mm - 105) * k + cfg.dx) * PT).toFixed(2); }
+    function Y(mm) { return (841.89 - (148.5 + (mm - 148.5) * k + cfg.dy) * PT).toFixed(2); }
+    function text(x, y, t, pt, grey) { ops.push((grey || "0") + " g BT /F1 " + (pt * k).toFixed(2) + " Tf " + X(x) + " " + Y(y) + " Td " + pdfStr(t) + " Tj ET"); }
     if (mode !== "cover") st.fields.forEach(function (f) {
-      var t = test ? f[1] : v[f[0]]; if (!t) return;
-      // The positions are the line the text sits on; with line-height 1 that is 0.85 em under the box's top (Arial / Helvetica).
-      out += '<div class="f' + (test ? " t" : "") + '" data-f="' + f[0] + '" style="' + at(cfg.pos[f[0]][0], cfg.pos[f[0]][1] - cfg.pt * 0.3528 * 0.85) + '">' + esc(t) + "</div>";
+      var t = test ? f[1] : v[f[0]], p = cfg.pos[f[0]]; if (!t) return;
+      if (test) ops.push("1 0 0 RG 0.5 w " + X(p[0]) + " " + Y(p[1]) + " m " + X(p[0] + 30) + " " + Y(p[1]) + " l S"), ops.push("1 0 0 rg BT /F1 " + (cfg.pt * k).toFixed(2) + " Tf " + X(p[0]) + " " + Y(p[1]) + " Td " + pdfStr(t) + " Tj ET");
+      else text(p[0], p[1], t, cfg.pt);
     });
-    if (cfg.cover || mode === "cover") out += '<div class="cv' + (test ? " t" : "") + '" style="' + at(b.x, b.y) + ";width:" + b.w + "mm;height:" + b.h + "mm;font-size:" + b.pt + 'pt;line-height:' + b.h + 'mm">' + esc(b.text) + "</div>";
-    if (test) for (var i = 0; i <= 290; i += 10) out += '<div class="ru" style="top:' + i + 'mm">' + i + "</div>";
-    return "<!DOCTYPE html><html><head><meta charset=utf-8><title>" + esc(r ? (r.reg || "Booking") + " sheet" : "Sheet") + "</title><style>" +
-      "@page{size:A4;margin:0}html,body{margin:0;padding:0}body{position:relative;width:210mm;height:297mm;overflow:hidden;font-family:Helvetica,Arial,sans-serif;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}" +
-      ".f{position:absolute;white-space:nowrap;font-size:" + cfg.pt + "pt;line-height:1}.t{outline:.2mm solid #d00}" +
-      ".cv{position:absolute;background:#fff;white-space:nowrap;overflow:hidden;padding-left:.3mm;box-sizing:border-box}" +
-      ".ru{position:absolute;left:1mm;font-size:6pt;color:#d00;border-top:.2mm solid #d00;width:6mm}" +
-      "</style></head><body>" + out + "</body></html>";
+    // A printer has no white ink, so a white box can't hide "Level 3": a black box with Level 0 in white does.
+    if (cfg.cover || mode === "cover") {
+      ops.push("0 g " + X(b.x) + " " + Y(b.y + b.h) + " " + (b.w * k * PT).toFixed(2) + " " + (b.h * k * PT).toFixed(2) + " re f");
+      var tw = helvWidth(b.text, b.pt) / PT, cap = b.pt * 0.718 / PT;
+      text(b.x + (b.w - tw) / 2, b.y + (b.h + cap) / 2, b.text, b.pt, "1");
+    }
+    if (test) for (var i = 10; i <= 290; i += 10) { ops.push("1 0 0 RG 0.3 w " + X(0) + " " + Y(i) + " m " + X(8) + " " + Y(i) + " l S"); ops.push("1 0 0 rg BT /F1 6 Tf " + X(1) + " " + Y(i - 0.8) + " Td " + pdfStr(i) + " Tj ET"); }
+    var body = ops.join("\n");
+    var objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.276 841.89] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+      "<< /Length " + body.length + " >>\nstream\n" + body + "\nendstream", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"];
+    var out = "%PDF-1.4\n", at = [];
+    objs.forEach(function (o, i) { at.push(out.length); out += (i + 1) + " 0 obj\n" + o + "\nendobj\n"; });
+    var xref = out.length;
+    out += "xref\n0 " + (objs.length + 1) + "\n0000000000 65535 f \n" + at.map(function (n) { return String(n).padStart(10, "0") + " 00000 n \n"; }).join("") +
+      "trailer\n<< /Size " + (objs.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n";
+    return out;
   }
+  // Opens the PDF to print, as the booking site's print did; a blocked window downloads it instead.
   function printSheet(r, mode) {
-    var old = $("printFrame"); if (old) old.remove();
-    var f = document.createElement("iframe"); f.id = "printFrame"; f.setAttribute("aria-hidden", "true"); f.tabIndex = -1;
-    f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
-    document.body.appendChild(f);
-    var d = f.contentDocument; d.open(); d.write(printHtml(r, printCfg(), mode)); d.close();
-    setTimeout(function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast("Couldn't open printing.", true); } }, 50);
+    var pdf = printPdf(r, printCfg(), mode), bytes = new Uint8Array(pdf.length);
+    for (var i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 255;
+    var url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    var w = window.open(url, "_blank");
+    if (!w) { var a = document.createElement("a"); a.href = url; a.download = (r && r.reg || "sheet") + "-sheet.pdf"; document.body.appendChild(a); a.click(); a.remove(); }
+    setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
   }
   // In the car panel: the button, and the positions to line it up.
   function printLinkHtml(r) { return canPrintSheet(r) ? '<button type="button" class="link prsheet" data-printsheet>Print sheet</button>' : ""; }
@@ -7836,9 +7856,9 @@
       '<label class="prcheck"><input type="checkbox" id="prCover"' + (c.cover ? " checked" : "") + "> Print Level 0 over Level 3</label>" +
       '<div class="pbtns"><button type="button" class="save" data-printgo>Print</button></div>' +
       '<details class="prmore"><summary>Line up the print (mm, this computer)</summary>' +
-      '<p class="hint">Measured from the left edge and the top of the page; Top is the line the text sits on. Print a test on plain paper, hold it over a sheet and adjust.</p>' +
+      '<p class="hint">Measured from the left edge and the top of the page; Top is the line the text sits on. Print a test on plain paper, hold it over a sheet and adjust. Print at 100% (Actual size); if it still comes out small, raise Scale.</p>' +
       '<div class="prrow"><span>Move everything</span>' + num("prDx", c.dx, "Right") + num("prDy", c.dy, "Down") + "</div>" +
-      '<div class="prrow"><span>Text size (pt)</span>' + num("prPt", c.pt, "Size") + "</div>" +
+      '<div class="prrow"><span>Text size (pt), scale (%)</span>' + num("prPt", c.pt, "Size") + num("prK", c.k, "Scale") + "</div>" +
       '<div class="prrow"><span>Level 0 box</span>' + num("prBx", c.box.x, "Left") + num("prBy", c.box.y, "Top") + "</div>" +
       '<div class="prrow"><span></span>' + num("prBw", c.box.w, "Width") + num("prBh", c.box.h, "Height") + "</div>" +
       '<div class="prrow"><span></span>' + num("prBpt", c.box.pt, "Size (pt)") + "</div>" + fields +
@@ -7850,7 +7870,7 @@
     var c = printCfg(), st = printStock();
     function n(id, d) { var el = $(id); var x = el ? parseFloat(el.value) : NaN; return isFinite(x) ? x : d; }
     c.cover = !!($("prCover") && $("prCover").checked);
-    c.dx = n("prDx", c.dx); c.dy = n("prDy", c.dy); c.pt = Math.max(5, Math.min(20, n("prPt", c.pt)));
+    c.dx = n("prDx", c.dx); c.dy = n("prDy", c.dy); c.pt = Math.max(5, Math.min(20, n("prPt", c.pt))); c.k = Math.max(80, Math.min(120, n("prK", c.k)));
     c.box = Object.assign({}, c.box, { x: n("prBx", c.box.x), y: n("prBy", c.box.y), w: Math.max(1, n("prBw", c.box.w)), h: Math.max(1, n("prBh", c.box.h)), pt: Math.max(5, Math.min(30, n("prBpt", c.box.pt))) });
     st.fields.forEach(function (f) { c.pos[f[0]] = [n("prx_" + f[0], c.pos[f[0]][0]), n("pry_" + f[0], c.pos[f[0]][1])]; });
     printSave(c);
