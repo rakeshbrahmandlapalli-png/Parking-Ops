@@ -40,14 +40,14 @@ await scenario(async () => {
   // First open on this phone: no look remembered, so the look's sheets come when the company is known, in the old order.
   let sheets = await looks(page);
   check("Instant open: Operations wears app.css, stdplus.css, ops.css then the shared sheets, nothing of the other looks",
-    JSON.stringify(sheets) === JSON.stringify(["/app.css", "/stdplus.css", "/ops.css", "/lanes.css", "/notifications.css", "/calls.css", "/attendance.css", "/topup.css", "/staff-panel.css"]), sheets);
+    JSON.stringify(sheets) === JSON.stringify(["/app.css", "/stdplus.css", "/ops.css", "/lanes.css", "/notifications.css", "/calls.css", "/attendance.css", "/topup.css", "/staff-panel.css", "/print-sheet.css"]), sheets);
   check("Instant open: the page is not left hidden while a look loads", !(await page.evaluate(() => document.documentElement.classList.contains("look-wait"))));
   check("Instant open: the Operations look is drawn (navy top bar)", await page.evaluate(() => getComputedStyle(document.querySelector(".top")).backgroundColor !== "rgba(0, 0, 0, 0)"));
 
   // Next open: the remembered look is written in place by look.js, before anything is drawn.
   await page.reload(); await page.waitForSelector("#main .row");
   sheets = await looks(page);
-  check("Instant open: next open writes the remembered look's sheets in place, once each", JSON.stringify(sheets.slice(0, 4)) === JSON.stringify(["/app.css", "/stdplus.css", "/ops.css", "/lanes.css"]) && sheets.length === 9, sheets);
+  check("Instant open: next open writes the remembered look's sheets in place, once each", JSON.stringify(sheets.slice(0, 4)) === JSON.stringify(["/app.css", "/stdplus.css", "/ops.css", "/lanes.css"]) && sheets.length === 10, sheets);
 
   // The offline cache (the app registers it on https; here by hand).
   await page.evaluate(async () => { await navigator.serviceWorker.register("/sw.js"); await navigator.serviceWorker.ready; });
@@ -108,7 +108,7 @@ await scenario(async () => {
     const page = await phone(browser, d);
     await page.goto(SITE + "/"); await page.waitForSelector("#main .row", { timeout: 8000 });
     await page.reload(); await page.waitForSelector("#main .row", { timeout: 8000 });
-    const got = (await looks(page)).filter((h) => !["/app.css", "/lanes.css", "/notifications.css", "/calls.css", "/attendance.css", "/topup.css", "/staff-panel.css"].includes(h));
+    const got = (await looks(page)).filter((h) => !["/app.css", "/lanes.css", "/notifications.css", "/calls.css", "/attendance.css", "/topup.css", "/staff-panel.css", "/print-sheet.css"].includes(h));
     check("Instant open: look " + (theme || "Standard") + " loads only " + (names.join(" + ") || "app.css"), JSON.stringify(got) === JSON.stringify(names.map((n) => "/" + n + ".css")), got);
     await page.context().close();
   }

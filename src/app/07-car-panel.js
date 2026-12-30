@@ -188,7 +188,9 @@
     var early = drops ? earlyHtml(r) : pickEarlyHtml(r);
     // PT photos from when the car came in (PICKS), also on its DROPS row: same booking ref.
     var photos = '<div id="ptPhotos"></div>', texts = carTextsHtml(r);
-    var rm = can("import") ? '<button type="button" class="link rmcar" data-removecar>Remove this car (no show, cancelled)</button>' : "";
+    var rm = can("import") ? '<button type="button" class="link rmcar" data-removecar>Remove this car (no show, cancelled)</button>' : ""
+    // TakeOff's pre-printed sheets: print the booking onto one (16-print-sheet.js).
+    rm = printLinkHtml(r) + rm;
     var saves = can("note") || can("flights") || (!drops && canPickFlight()) || canReg || canPhone || canReturn(r);
     var hist = can("log") ? '<div id="carHist"></div>' : "";
     if (rf) h = refinedCar(r, h.slice(0, headEnd), { det: det, tel: tel, phoneF: phoneF, steps: steps, regF: regF, dropF: dropF, retF: retF, yardF: yardF, flightF: flightF, flightNo: flightNo, flightTime: flightTime, pickFlightF: pickFlightF,
@@ -485,6 +487,7 @@
     if (t.dataset.exitnophoto) return markExit(r, t.dataset.exitnophoto);
     if (t.dataset.chargeadd !== undefined) { S.chargeAdd = r.id; openPanel(r); var a = $("chgAmount"); if (a) a.focus(); return; }
     if (t.dataset.chargeagreed !== undefined) { setAgreed(r, t.dataset.chargeagreed); return openPanel(r); }
+    if (printTap(r, t)) return;
     if (t.dataset.removecar !== undefined) return askRemove(r);
     if (t.dataset.early !== undefined) return earlyMove(r, t, false);
     if (t.dataset.undoearly !== undefined) return earlyMove(r, t, true);
