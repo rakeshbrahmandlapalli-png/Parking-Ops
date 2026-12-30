@@ -73,7 +73,10 @@ function q(table) {
 // who's pressing: role decides the limit (owner, manager, office: none).
 let caller = { id: "st1", role: "office" };
 const PERMS = { owner: ["flights", "settings"], manager: ["settings"], office: ["flights"], bongo: [], terminal: [], view: [] };
-globalThis.__createClient = () => ({ from: q, rpc: async (name, args) => ({ data: name === "my_company" ? "c1" : name === "me" ? caller
+let freeStaff = ["st1"], freeStaffMissing = false;
+globalThis.__createClient = () => ({ from: q, rpc: async (name, args) => name === "aerodata_free_staff_ok"
+  ? (freeStaffMissing ? { data: null, error: { message: "function aerodata_free_staff_ok does not exist" } } : { data: freeStaff.includes(args.p_staff), error: null })
+  : ({ data: name === "my_company" ? "c1" : name === "me" ? caller
   : name === "can" ? PERMS[caller.role].includes(args.p_action) : true, error: null }) });
 
 // ── pretend APIs ──
@@ -348,7 +351,8 @@ fresh(); aeroAnswer = "ok"; aeroHeaders = null; db.bookings[0].sched_at = null;
 r = await freePost({ action: "timer" });
 check("free plan: the timer's run goes to RapidAPI with the free key, never the paid gateway", r.rapid >= 1 && r.aero === 0 && aeroHeaders?.["X-RapidAPI-Key"] === "free-key" && aeroHeaders?.["X-RapidAPI-Host"] === RAPID && !aeroHeaders?.["X-Api-Key"], { r, aeroHeaders });
 check("free plan: the run is logged plan free (units counted)", lastSched()?.result.plan === "free" && lastSched().result.calls === r.rapid, lastSched());
-db.flight_runs.forEach((x) => { x.at = ago(16); });
+// Still inside this hour (16 min back, or less early in the hour, so the test passes at any time).
+db.flight_runs.forEach((x) => { x.at = ago(Math.min(16, new Date().getUTCMinutes())); });
 r = await freePost({ action: "timer" });
 check("free plan: no 15-minute near look and no second run the same hour", r.rapid === 0 && !r.json.results[0].near && !r.json.results[0].schedule, r.json.results[0]);
 if (londonHour < 23) {
@@ -369,10 +373,19 @@ r = await freePost({ action: "timer" });
 check("free plan: the timer keeps to the month's share so far", r.rapid === 0 && /saving the rest/.test(r.json.results[0].schedule?.skipped ?? ""), r.json.results[0]);
 fresh(); caller = { id: "st9", role: "bongo" };
 r = await freePost({ action: "timetable", day });
-check("free plan: drivers and terminal can't press Fill times", r.status === 403 && r.rapid === 0, r);
+check("free plan: a driver not on the list can't press Fill times", r.status === 403 && r.rapid === 0, r);
 caller = { id: "st1", role: "office" };
 r = await freePost({ action: "timetable", day });
-check("free plan: the office can", r.status === 200 && r.rapid >= 1, r);
+check("free plan: someone on the free-plan list can", r.status === 200 && r.rapid >= 1, r);
+fresh(); caller = { id: "st-owner2", role: "owner" };
+r = await freePost({ action: "timetable", day });
+check("free plan: an owner or office login not on the list is refused, no calls", r.status === 403 && r.rapid === 0 && /paused/.test(r.json.error), r);
+caller = { id: "st1", role: "office" }; freeStaffMissing = true;
+r = await freePost({ action: "timetable", day });
+check("free plan: no list in the database (part 150 missing): nobody presses", r.status === 403 && r.rapid === 0, r);
+freeStaffMissing = false;
+fresh(); r = await freePost({ action: "timer" });
+check("free plan: the list doesn't stop the daily timer run", r.rapid >= 1, r.json.results?.[0]);
 fresh(); delete ENV.AERODATABOX_FREE_KEY;
 r = await freePost({ action: "timetable", day });
 check("free plan with no free key yet: says so, no calls", r.rapid === 0 && r.aero === 0 && /free key/.test(r.json.schedule?.skipped ?? ""), r.json);

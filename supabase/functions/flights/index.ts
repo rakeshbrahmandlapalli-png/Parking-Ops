@@ -696,8 +696,13 @@ Deno.serve(async (req) => {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return reply(400, { error: "Choose a DROPS sheet first." });
         const plan = aeroPlan();
         if (!plan) return reply(200, { schedule: { skipped: NO_KEY() } });
-        // Free plan: 400 units a month is a handful of presses; the office keeps them.
-        if (plan.free && full !== true && settings !== true) return reply(403, { error: "Fill times is for the office while AeroData is on the free plan." });
+        // Free plan: 400 units a month is a handful of presses, kept for the
+        // people listed in private.settings aerodata_free_staff (setup 150).
+        // No list or no answer: nobody presses (the 14:00 run still happens).
+        if (plan.free) {
+          const { data: ok, error: okErr } = await admin.rpc("aerodata_free_staff_ok", { p_staff: me.id });
+          if (okErr || ok !== true) return reply(403, { error: "Fill times is paused while AeroData is on the free plan." });
+        }
         return reply(200, { schedule: await checkSchedule(admin, c as Company, [day], "button", me.id), left });
       }
       return reply(200, { ...(await runCompany(admin, c as Company, "button", me.id)), left });
