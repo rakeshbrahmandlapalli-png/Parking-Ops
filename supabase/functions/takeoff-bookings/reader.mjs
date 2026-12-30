@@ -19,7 +19,11 @@ export const HEADS = [
   ["vehicle", /car ?make|car ?model|car ?colou?r|vehicle|^make$|^model$|^colou?r$/i],
   ["note", /valet ?type|^notes?$|comments?/i],
   ["meet", /booking ?from|drop.?off ?(date|time)|^meet/i],
-  ["ret", /booking ?to\b|collection ?(date|time)|return ?(date|time)|^return$/i]
+  ["ret", /booking ?to\b|collection ?(date|time)|return ?(date|time)|^return$/i],
+  // For the print sheet only (booking_extras): never part of what an import compares or writes.
+  ["agent", /^agent$|^supplier ?name$/i],
+  ["booked", /^date$|^booked$|^booking ?date$/i],
+  ["pay", /^payment ?status$/i]
 ];
 const AIRLINES = "U2|EZY|EJU|FR|RYR|RK|W9|W6|WZZ|W4|LS|EXS|BY|TOM|BA|VY|TK|PC|EI|AF|KL|LH|IB|TP|A3|OS|LX|SN|SK|DY|D8|FI|JU|QS|MS|EK|QR|EY|WY|ET|PK|AI|6E|XQ|XC|H4|5O|PS|RO|0B|BT|LO|OK|FB|2L|X3|HV|TO|DS|EW|4U|VS|AA|UA|DL|BE|T3|LM|EN|WK|SM|MT|ZT|XR|GF|KU|SV|RJ|ME|LG|OU|JP|AZ|NT|UX|V7|HG|DE|JT|TB";
 const FLIGHT_RE = new RegExp("\\b(" + AIRLINES + ")\\s?(\\d{1,4}[A-Z]?)\\b");
@@ -65,7 +69,8 @@ export function parseExcelGrid(grid, opts) {
     if (/^[\d.\s]*$/.test(note)) note = "";
     out.push({ ref: ref, name: name, phone: get(row, "phone"), make: make || "", reg: reg.toUpperCase().replace(/\s+/g, " "),
       flightIn: flight("flightIn") || flight("flight"), flightOut: flight("flightOut") || flight("flight"), note: note,
-      meet: parseDateTime(get(row, "meet")), ret: parseDateTime(get(row, "ret")), cancelled: cancelled, status: get(row, "status") });
+      meet: parseDateTime(get(row, "meet")), ret: parseDateTime(get(row, "ret")), cancelled: cancelled, status: get(row, "status"),
+      extra: { agent: get(row, "agent"), booked: (parseDateTime(get(row, "booked")) || {}).key || "", pay: get(row, "pay") } });
   });
   return { rows: out, columns: Object.keys(cols) };
 }

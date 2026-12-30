@@ -139,6 +139,13 @@ async function collect(company: Co, cfg: Record<string, unknown>, range?: { from
   const cw = windowFor(Date.now(), Number(cfg.cancelled_days ?? 14));
   const cancelled = cancelledSearch ? readReport(gridFrom(await client.download(fill(cancelledSearch, cw), exportPath)), scope, { allowEmpty: true }) : { rows: [], excludedScope: 0 };
 
+  // Agent, booking date and payment status, for the print sheet (booking_extras): taken off the rows here, so
+  // the planner, its hash and the review list are exactly as before.
+  const extras: { ref: string; agent: string; booked: string; pay: string }[] = [];
+  for (const r of [...drops.rows, ...picks.rows, ...cancelled.rows] as { ref: string; extra?: { agent: string; booked: string; pay: string } }[]) {
+    if (r.extra && r.ref && (r.extra.agent || r.extra.booked || r.extra.pay)) extras.push({ ref: r.ref, ...r.extra });
+    delete r.extra;
+  }
   const refs = Array.from(new Set([...drops.rows, ...picks.rows, ...cancelled.rows].map((r: { ref: string }) => r.ref).filter(Boolean)));
   const existing = new Map<string, unknown>();
   for (let i = 0; i < refs.length; i += 400) {
@@ -171,7 +178,13 @@ async function collect(company: Co, cfg: Record<string, unknown>, range?: { from
     ...cancelled.rows.flatMap((row: unknown) => [{ kind: "drops", row }, { kind: "picks", row }]),
   ];
   const p = plan({ drops: drops.rows, picks: picks.rows, existing: existing as never, window: win, cutoff, cancelledRows: cancelledRows as never, onSheets });
-  return { p, refs, existing: [...existing.values()], hash: await planHash(p), report: { drops: reportStats(drops.rows, "ret", drops.site), picks: { ...reportStats(picks.rows, "meet", picks.site), form: picks.form }, flights }, excluded_scope: drops.excludedScope + picks.excludedScope + cancelled.excludedScope, requests: client.count };
+  return { p, refs, extras, existing: [...existing.values()], hash: await planHash(p), report: { drops: reportStats(drops.rows, "ret", drops.site), picks: { ...reportStats(picks.rows, "meet", picks.site), form: picks.form }, flights }, excluded_scope: drops.excludedScope + picks.excludedScope + cancelled.excludedScope, requests: client.count };
+}
+
+// Never stops an import: before setup 153 the call just fails.
+async function saveExtras(companyId: string, rows?: unknown[]) {
+  if (!rows || !rows.length) return;
+  try { await admin.rpc("booking_extras_put", { p_company: companyId, p_rows: rows }); } catch { /* print sheet only */ }
 }
 
 async function record(companyId: string, ok: boolean, error: string, summary: unknown) {
@@ -221,6 +234,7 @@ async function scheduledFor(co: Co & { suspended_at?: string | null }) {
       if (res.error) throw new Error("Nothing was imported (" + res.error.message + ").");
       days = res.data as unknown[];
     }
+    await saveExtras(co.id, c.extras);
     const summary = { at: new Date().toISOString(), days, selected: c.p.batches.reduce((n, b) => n + b.rows.length, 0), counts: c.p.counts, reviews: c.p.reviews.length };
     await admin.rpc("auto_import_record", { p_company: co.id, p_ok: true, p_error: "", p_summary: summary });
     await mark({ outcome: "imported", counts: c.p.counts });
@@ -296,6 +310,7 @@ async function handle(req: Request): Promise<Response> {
         if (res.error) throw new Error("Nothing was imported (" + res.error.message + ").");
         days = res.data as unknown[];
       }
+      await saveExtras(co.id, c.extras);
       const summary = { at: new Date().toISOString(), days, selected: batches.reduce((n, b) => n + b.rows.length, 0), counts: c.p.counts, reviews: c.p.reviews.length };
       await admin.rpc("auto_import_record", { p_company: co.id, p_ok: true, p_error: "", p_summary: summary });
       return reply(200, { ok: true, summary });

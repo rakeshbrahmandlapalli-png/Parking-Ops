@@ -17,8 +17,13 @@
         ["to", "Booking To", 161, 17.5], ["collect", "Collection Time", 161, 28.9], ["flight", "Flight No", 161, 40.6], ["reg", "Car Reg", 161, 60.1], ["make", "Car Make", 161, 67],
         ["from2", "Booking from (customer)", 51, 159], ["drop2", "Drop off time (customer)", 51, 165.7], ["to2", "Booking to (customer)", 51, 177.1],
         ["collect2", "Collection time (customer)", 51, 184.3], ["ref2", "Our ref (customer)", 51, 202.5], ["aref2", "Agent Ref (customer)", 51, 215.4],
-        ["name2", "Client Name (customer)", 51, 228.2], ["tel2", "Telephone (customer)", 51, 234.6]
+        ["name2", "Client Name (customer)", 51, 228.2], ["tel2", "Telephone (customer)", 51, 234.6],
+        // From the booking list (setup 153, saved by each import): Agent, Booking Date, Valet Type, Outstanding Balance.
+        ["agent", "Agent", 51, 61], ["booked", "Booking Date", 51, 75.7], ["valet", "Valet Type", 51, 116.6], ["bal", "Outstanding Balance", 53, 127],
+        ["agent2", "Agent (customer)", 51, 209], ["booked2", "Booking Date (customer)", 51, 221.6], ["valet2", "Valet Type (customer)", 51, 252.3], ["bal2", "Outstanding Balance (customer)", 53, 257.4]
       ],
+      // Valet Type as the booking site prints it: these agents' customers pay to leave, the rest don't.
+      paidAgents: /^L4P/i, valetPaid: "PAID", valetFree: "FREE up to 15 mins",
       // "Level 3" in Step 3 ("…inside the Multi-Storey Car Park, Level 3").
       cover: { x: 139.3, y: 240.8, w: 11.6, h: 4.4, pt: 10, text: "Level 0" },
       pt: 14
@@ -42,12 +47,36 @@
     localStorage.setItem(PRINT_KEY, JSON.stringify({ dx: cfg.dx, dy: cfg.dy, k: cfg.k, pt: cfg.pt, coverOn: cfg.cover, cover: cover, fields: fields }));
   }
   function printDate(ts) { if (!ts) return ""; var k = londonParts(new Date(ts)).key.split("-"); return k[2] + "-" + k[1] + "-" + k[0]; }
-  // What goes on each line: only what the booking has (no agent, model, colour or valet type here).
+  // Agent, booking date and payment status by reference, read when the print panel opens (setup 153).
+  var PRINT_EXTRA = {};
+  function loadPrintExtra(r) {
+    if (!r || !r.ref || PRINT_EXTRA[r.ref]) return;
+    PRINT_EXTRA[r.ref] = { loading: true };
+    sb.from("booking_extras").select("agent, booked, pay").eq("ref", r.ref).limit(1).then(function (res) {
+      PRINT_EXTRA[r.ref] = res && !res.error && res.data && res.data[0] ? res.data[0] : { none: true };
+      var el = $("prExtra"); if (el) el.textContent = printExtraLine(r);
+    }, function () { PRINT_EXTRA[r.ref] = { none: true }; });
+  }
+  function printExtras(r) {
+    var st = printStock(), x = r && PRINT_EXTRA[r.ref] || {}, agent = String(x.agent || "").trim(), pay = String(x.pay || "").trim();
+    var booked = x.booked ? String(x.booked).slice(0, 10).split("-").reverse().join("-") : "";
+    return { agent: agent, booked: booked, valet: agent ? (st.paidAgents.test(agent) ? st.valetPaid : st.valetFree) : "",
+      bal: pay ? (/success|paid/i.test(pay) ? "paid" : pay.toLowerCase()) : "" };
+  }
+  function printExtraLine(r) {
+    var x = PRINT_EXTRA[r.ref] || {}, e = printExtras(r);
+    if (x.loading) return "";
+    if (!e.agent && !e.booked && !e.bal) return "No agent or booking date yet: they come with the next import.";
+    return [e.agent && "Agent " + e.agent, e.booked && "Booked " + e.booked, e.valet, e.bal].filter(Boolean).join(" · ");
+  }
+  // What goes on each line: the booking, and the booking list's agent, date and payment (no model or colour).
   function printValues(r) {
     var v = { from: printDate(r.drop_at), drop: hhmm(r.drop_at), to: printDate(r.return_at), collect: hhmm(r.return_at),
       flight: r.flight && r.flight !== "NO FLIGHT" ? r.flight : "", ref: r.ref || "", name: r.name || "", tel: r.phone ? phoneLabel(r.phone) : "",
       reg: r.reg || "", make: /^[-\s.]*$/.test(r.make || "") ? "" : r.make, note: String(r.note || "").replace(/\s+/g, " ").slice(0, 60) };
     v.from2 = v.from; v.drop2 = v.drop; v.to2 = v.to; v.collect2 = v.collect; v.ref2 = v.reg; v.aref2 = v.ref; v.name2 = v.name; v.tel2 = v.tel;
+    var e = printExtras(r);
+    v.agent = v.agent2 = e.agent; v.booked = v.booked2 = e.booked; v.valet = v.valet2 = e.valet; v.bal = v.bal2 = e.bal;
     return v;
   }
   // The page as a PDF, like the booking site's own print (TCPDF, Helvetica 14): a PDF prints at its
@@ -103,7 +132,9 @@
     var c = printCfg(), st = printStock();
     function num(id, val, word) { return '<label class="prn"><span>' + esc(word) + '</span><input id="' + id + '" type="number" step="0.5" inputmode="decimal" value="' + esc(val) + '"></label>'; }
     var fields = st.fields.map(function (f) { return '<div class="prrow"><span>' + esc(f[1]) + "</span>" + num("prx_" + f[0], c.pos[f[0]][0], "Left") + num("pry_" + f[0], c.pos[f[0]][1], "Top") + "</div>"; }).join("");
+    loadPrintExtra(r);
     $("panelBody").innerHTML = '<h2 id="panelTitle">Print sheet</h2><p class="sub">' + esc(r.reg || "NO REG") + " · " + esc(r.name || "") + "</p>" +
+      '<p class="hint" id="prExtra">' + esc(printExtraLine(r)) + "</p>" +
       '<div class="prsheet-p">' +
       '<label class="prcheck"><input type="checkbox" id="prCover"' + (c.cover ? " checked" : "") + "> Print Level 0 over Level 3</label>" +
       '<div class="pbtns"><button type="button" class="save" data-printgo>Print</button></div>' +

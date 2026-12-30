@@ -27,6 +27,15 @@ ok("return date+time read", b.ret && b.ret.key === "2026-10-07" && b.ret.time ==
 ok("short-style reg (Mazda 6 PN66LJU) split", ex.rows[2].reg === "PN66LJU", ex.rows[2].reg);
 ok("cancelled booking left out (flagged by the office, not auto-removed here)", !ex.rows.some(r => r.ref === "LHSXJS"));
 ok("no flight from the Excel (that comes from the PDF)", !b.flightIn && !b.flightOut);
+ok("print sheet: agent, booking date and payment status read (Booking Manager columns)", b.extra && b.extra.agent === "HES" && b.extra.booked === "2026-09-29" && b.extra.pay === "Payment Success", b.extra);
+// The Booking List export's own header names (made-up people and plates).
+const listGrid = [
+  ["Sr# ", " Reference Number ", " Car Reg ", " Booking status ", " Agent ", " Payment Status ", " Date ", " Client ", " Telephone ", " Mobile ", " Email ", " Address ", " Booking From ", " Drop off Time ", " Booking To ", " Collection Time ", " Booking Days ", " Charge &pound; ", " Car Make ", " Car Model ", " Car Colour ", " Outbound Flight No ", " Inbound Flight No ", " Valet Type ", " Exit Fee  ", " Addition Booking Information"],
+  ["1", "PCL-1-1000001", "AB12CDE", "1", "L4PG", "Payment Success", "2026-12-21", "Smith PCL-1-1000001", "447000000001", "", "", "", "2026-12-31", "02:30", "2027-01-07", "13:00", "8", "", "", "", "", "", "67.88", "", "NO", "1", ""],
+];
+const lr = parseExcelGrid(listGrid).rows[0];
+ok("print sheet: Booking List export's Agent / Date / Payment Status read", lr.extra.agent === "L4PG" && lr.extra.booked === "2026-12-21" && lr.extra.pay === "Payment Success", lr.extra);
+ok("the new columns change nothing an import reads", lr.ref === "PCL-1-1000001" && lr.reg === "AB12CDE" && lr.meet.key === "2026-12-31" && lr.ret.time === "13:00" && lr.note === "", lr);
 
 // ── Return Report PDF (flight numbers). Nearest-column reading. ──
 // Header then rows; c = column centre (x). Flight No. | Car Reg | Ref#.
