@@ -14,7 +14,7 @@ for (const theme of process.env.PRINT_LOOK ? [process.env.PRINT_LOOK === "standa
   for (const width of [390, 1440]) {
     await scenario(async () => {
       const db = makeDb(); if (theme) db.company.brand = { ...(db.company.brand || {}), theme };
-      Object.assign(db.bookings.find((b) => b.id === "p2"), { drop_at: iso(TONIGHT, "15:00"), flight: "W43451", make: "VW GOLF", phone: "07868 615571" });
+      Object.assign(db.bookings.find((b) => b.id === "p2"), { drop_at: iso(TONIGHT, "15:00"), flight: "W43451", make: "VW GOLF", phone: "07868 615571", note: "Keys in glovebox" });
       const page = await phone(browser, db, { width, scale: SHOTS ? 2 : 1 });
       const look = (theme || "standard") + " " + width, name = (t) => "Print sheet (" + look + "): " + t;
       let ask = ""; page.on("dialog", (d) => { ask = d.message(); d.accept().catch(() => {}); });
@@ -29,7 +29,7 @@ for (const theme of process.env.PRINT_LOOK ? [process.env.PRINT_LOOK === "standa
       await catchOpen(page);
       await page.click("[data-printgo]"); await sleep(400);
       const pdf = await lastPdf(page);
-      check(name("prints the booking as a PDF"), /^%PDF-1\.4/.test(pdf) && /\(AF63WWH\) Tj/.test(pdf) && /\(MASON\) Tj/.test(pdf) && /\(W43451\) Tj/.test(pdf) && /\(VW GOLF\) Tj/.test(pdf) && /\(07868 615571\) Tj/.test(pdf) && /\(15:00\) Tj/.test(pdf), pdf.slice(0, 300));
+      check(name("prints the booking as a PDF"), /^%PDF-1\.4/.test(pdf) && /\(AF63WWH\) Tj/.test(pdf) && /\(MASON\) Tj/.test(pdf) && /\(W43451\) Tj/.test(pdf) && /\(VW GOLF\) Tj/.test(pdf) && /\(07868 615571\) Tj/.test(pdf) && /\(15:00\) Tj/.test(pdf) && /\(Keys in glovebox\) Tj/.test(pdf), pdf.slice(0, 300));
       check(name("A4, Helvetica 14 like the old print"), /MediaBox \[0 0 595\.276 841\.89\]/.test(pdf) && /\/BaseFont \/Helvetica/.test(pdf) && /\/F1 14\.00 Tf/.test(pdf));
       check(name("a black box with Level 0 in white where Level 3 is"), pdf.includes("0 g " + mm(139.3) + " " + (841.89 - 245.2 * 72 / 25.4).toFixed(2) + " " + mm(11.6) + " " + mm(4.4) + " re f") && /1 g BT \/F1 10\.00 Tf [\d.]+ [\d.]+ Td \(Level 0\) Tj/.test(pdf), pdf.match(/.*re f.*/g));
       check(name("the customer's half has the ref and Our ref is the reg"), (pdf.match(/\(P2\) Tj/g) || []).length === 2 && (pdf.match(/\(AF63WWH\) Tj/g) || []).length === 2);
