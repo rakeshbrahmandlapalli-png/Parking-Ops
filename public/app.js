@@ -7761,16 +7761,17 @@
       // Each value's left end and the line it sits on (its baseline), in mm, on its label's row.
       // Measured from a flat scan of the sheet and a photo of the booking site's print on it
       // (30 Dec: that print lands Agent Ref, Telephone and most of the customer's half on the lines).
+      // 31 Dec: two real prints sat the customer half (below the fold) up to 2 mm high, lines through the text; moved down.
       fields: [
         ["from", "Booking From", 51, 17.8], ["drop", "Drop Time", 51, 29.2], ["ref", "Agent Ref", 51, 67.7], ["name", "Client Name", 51, 82.4], ["tel", "Telephone", 51, 89.8],
         ["note", "Notes", 32, 139],
         ["to", "Booking To", 161, 17.5], ["collect", "Collection Time", 161, 28.9], ["flight", "Flight No", 161, 40.6], ["reg", "Car Reg", 161, 60.1], ["make", "Car Make", 161, 67],
-        ["from2", "Booking from (customer)", 51, 159], ["drop2", "Drop off time (customer)", 51, 165.7], ["to2", "Booking to (customer)", 51, 177.1],
-        ["collect2", "Collection time (customer)", 51, 184.3], ["ref2", "Our ref (customer)", 51, 202.5], ["aref2", "Agent Ref (customer)", 51, 215.4],
-        ["name2", "Client Name (customer)", 51, 228.2], ["tel2", "Telephone (customer)", 51, 234.6],
+        ["from2", "Booking from (customer)", 51, 160], ["drop2", "Drop off time (customer)", 51, 166.7], ["to2", "Booking to (customer)", 51, 178.3],
+        ["collect2", "Collection time (customer)", 51, 185.5], ["ref2", "Our ref (customer)", 51, 204.3], ["aref2", "Agent Ref (customer)", 51, 217.2],
+        ["name2", "Client Name (customer)", 51, 230.0], ["tel2", "Telephone (customer)", 51, 236.4],
         // From the booking list (setup 153, saved by each import): Agent, Booking Date, Valet Type, Outstanding Balance.
         ["agent", "Agent", 51, 61], ["booked", "Booking Date", 51, 75.7], ["valet", "Valet Type", 51, 116.6], ["bal", "Outstanding Balance", 53, 127],
-        ["agent2", "Agent (customer)", 51, 209], ["booked2", "Booking Date (customer)", 51, 221.6], ["valet2", "Valet Type (customer)", 51, 252.3], ["bal2", "Outstanding Balance (customer)", 53, 257.4]
+        ["agent2", "Agent (customer)", 51, 210.8], ["booked2", "Booking Date (customer)", 51, 223.4], ["valet2", "Valet Type (customer)", 51, 254.1], ["bal2", "Outstanding Balance (customer)", 53, 259.2]
       ],
       // Valet Type as the booking site prints it: these agents' customers pay to leave, the rest don't.
       paidAgents: /^L4P/i, valetPaid: "PAID", valetFree: "FREE up to 15 mins",
