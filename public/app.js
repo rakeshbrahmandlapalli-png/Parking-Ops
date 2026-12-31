@@ -7776,8 +7776,8 @@
       paidAgents: /^L4P/i, valetPaid: "PAID", valetFree: "FREE up to 15 mins",
       // "Level 3" in Step 3 ("…inside the Multi-Storey Car Park, Level 3").
       cover: { x: 139.3, y: 243.3, w: 11.6, h: 4.4, pt: 10, text: "Level 0" },
-      // 16 pt (user, 30 Dec: "font size little more"; the booking site printed 14), the reg in bold.
-      pt: 16, bold: { reg: 1, ref2: 1 }
+      // 14 pt like the booking site's print (16 was tried 30 Dec; the user preferred 14), the reg in bold.
+      pt: 14, bold: { reg: 1, ref2: 1 }
     }
   };
   var PRINT_KEY = "takeoff_print_sheet";
