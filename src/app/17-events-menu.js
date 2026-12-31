@@ -182,6 +182,7 @@
     if (t.dataset.archivesheet) return archiveSheet(t.dataset.archivesheet, true);
     if (t.dataset.unarchive) return archiveSheet(t.dataset.unarchive, false);
     if (t.dataset.deletesheet) return deleteSheet(t.dataset.deletesheet);
+    if (t.dataset.printall !== undefined) return printAll(t);
     if (t.dataset.addcar !== undefined) { $("menu").close(); return openAddCar(); }
     if (t.dataset.addperson !== undefined) { S.addPerson = !S.addPerson; render(); if (S.addPerson) $("newName").focus(); return; }
     if (t.closest(".ops-dd")) t.closest(".ops-dd").open = false;
@@ -415,10 +416,11 @@
       ["import", "Import bookings", can("import")], ["staff", "Staff", can("staff")], ["settings", "Settings", can("settings")], ["me", "Me · sign out", true]];
     var sh = sheet();
     var sheetTools = sh && can("import") ? '<label>THIS SHEET · ' + esc(sheetLabel(sh)) + '</label><div class="menu-list">' +
-      '<button type="button" data-addcar>Add a car</button>' +
+      '<button type="button" data-addcar>Add a car</button>' + printAllHtml(sh) +
       '<button type="button" data-removedlist>Removed cars' + ((S.removed || []).length ? " (" + S.removed.length + ")" : "") + "</button>" +
       (sh.archived_at ? '<button type="button" data-unarchive="' + sh.id + '">Bring back to the list</button>' : '<button type="button" data-archivesheet="' + sh.id + '">Archive this sheet</button>') +
-      '<button type="button" class="danger" data-deletesheet="' + sh.id + '">Delete this sheet</button></div>' : "";
+      '<button type="button" class="danger" data-deletesheet="' + sh.id + '">Delete this sheet</button></div>' :
+      canPrintAll(sh) ? '<label>THIS SHEET · ' + esc(sheetLabel(sh)) + '</label><div class="menu-list">' + printAllHtml(sh) + "</div>" : "";
     if (hasFeatures()) { $("menuBody").innerHTML = premiumMenuHtml(items, sh); if (!$("menu").open) { opsMenuPlace(); $("menu").showModal(); } markBnav(); menuVersionCheck(); return; }
     $("menuBody").innerHTML = "<h2>" + esc(S.company.name) + "</h2>" + whoSub() + menuClockHtml() +
       '<div class="menu-list">' + items.filter(function (x) { return x[2]; }).map(function (x) {
@@ -444,6 +446,7 @@
     attendance: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
     me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6.5 8-6.5s7.2 2.5 8 6.5"/>',
     add: '<path d="M12 5v14M5 12h14"/>',
+    print: '<path d="M7 9V3h10v6M7 17H4v-7a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v7h-3"/><rect x="7" y="14" width="10" height="7"/>',
     removed: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
     box: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9"/>',
     bin: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
@@ -467,11 +470,11 @@
       group(o ? "Operations" : "TODAY", ["board", "notifications", "flights", "calls", "lanes", "topup", "attendance", "summary", "stats"]) + group(o ? "Office" : "OFFICE", ["dashboard", "archive", "import", "staff", "settings"]);
     if (sh && can("import")) {
       h += W("<label>" + (o ? "This sheet<small>" + esc(sheetLabel(sh)) + "</small>" : "THIS SHEET · " + esc(sheetLabel(sh))) + '</label><div class="menu-list">' +
-        '<button type="button" data-addcar>' + menuIcon("add") + "<span>Add a car</span></button>" +
+        '<button type="button" data-addcar>' + menuIcon("add") + "<span>Add a car</span></button>" + printAllHtml(sh, menuIcon("print")) +
         '<button type="button" data-removedlist>' + menuIcon("removed") + "<span>Removed cars" + ((S.removed || []).length ? " (" + S.removed.length + ")" : "") + "</span></button>" +
         (sh.archived_at ? '<button type="button" data-unarchive="' + sh.id + '">' + menuIcon("box") + "<span>Bring back to the list</span></button>"
           : '<button type="button" data-archivesheet="' + sh.id + '">' + menuIcon("box") + "<span>Archive this sheet</span></button>") + "</div>");
-    }
+    } else if (canPrintAll(sh)) h += W("<label>" + (o ? "This sheet<small>" + esc(sheetLabel(sh)) + "</small>" : "THIS SHEET · " + esc(sheetLabel(sh))) + '</label><div class="menu-list">' + printAllHtml(sh, menuIcon("print")) + "</div>");
     h += W(modeHtml() + swipeMenuHtml()) + W('<label>' + (o ? "You" : "YOU") + '</label><div class="menu-list"><button type="button" data-tutorials>' + menuIcon("play") + "<span>Tutorials</span></button>" + btn("me") + "</div>");
     if (sh && can("import")) h += '<div class="menu-danger"><button type="button" class="danger" data-deletesheet="' + sh.id + '">' + menuIcon("bin") + "<span>Delete this sheet</span></button></div>";
     return h + '<div class="pbtns"><button type="button" data-closemenu>Close</button></div>' + appVersionHtml();

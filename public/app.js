@@ -7775,8 +7775,9 @@
       // Valet Type as the booking site prints it: these agents' customers pay to leave, the rest don't.
       paidAgents: /^L4P/i, valetPaid: "PAID", valetFree: "FREE up to 15 mins",
       // "Level 3" in Step 3 ("…inside the Multi-Storey Car Park, Level 3").
-      cover: { x: 139.3, y: 240.8, w: 11.6, h: 4.4, pt: 10, text: "Level 0" },
-      pt: 14
+      cover: { x: 139.3, y: 243.3, w: 11.6, h: 4.4, pt: 10, text: "Level 0" },
+      // 16 pt (user, 30 Dec: "font size little more"; the booking site printed 14), the reg in bold.
+      pt: 16, bold: { reg: 1, ref2: 1 }
     }
   };
   var PRINT_KEY = "takeoff_print_sheet";
@@ -7788,13 +7789,13 @@
     try { saved = JSON.parse(localStorage.getItem(PRINT_KEY) || "{}") || {}; } catch (e) { saved = {}; }
     var pos = {}; st.fields.forEach(function (f) { var p = (saved.fields || {})[f[0]]; pos[f[0]] = p && isFinite(p[0]) && isFinite(p[1]) ? [+p[0], +p[1]] : [f[2], f[3]]; });
     var c = Object.assign({}, st.cover, saved.cover || {});
-    return { dx: +saved.dx || 0, dy: +saved.dy || 0, k: +saved.k || 100, pt: +saved.pt || st.pt, cover: saved.coverOn !== false, box: c, pos: pos };
+    return { dx: +saved.dx || 0, dy: +saved.dy || 0, k: +saved.k || 100, pt: +saved.size || st.pt, cover: saved.coverOn !== false, box: c, pos: pos };
   }
   function printSave(cfg) {
     var st = printStock(), fields = {};
     st.fields.forEach(function (f) { var p = cfg.pos[f[0]]; if (p[0] !== f[2] || p[1] !== f[3]) fields[f[0]] = p; });
     var cover = {}; ["x", "y", "w", "h", "pt", "text"].forEach(function (k) { if (cfg.box[k] !== st.cover[k]) cover[k] = cfg.box[k]; });
-    localStorage.setItem(PRINT_KEY, JSON.stringify({ dx: cfg.dx, dy: cfg.dy, k: cfg.k, pt: cfg.pt, coverOn: cfg.cover, cover: cover, fields: fields }));
+    localStorage.setItem(PRINT_KEY, JSON.stringify({ dx: cfg.dx, dy: cfg.dy, k: cfg.k, size: cfg.pt !== st.pt ? cfg.pt : undefined, coverOn: cfg.cover, cover: cover, fields: fields }));
   }
   function printDate(ts) { if (!ts) return ""; var k = londonParts(new Date(ts)).key.split("-"); return k[2] + "-" + k[1] + "-" + k[0]; }
   // Agent, booking date and payment status by reference, read when the print panel opens (setup 153).
@@ -7838,16 +7839,17 @@
   function helvWidth(t, pt) { var w = 0; for (var i = 0; i < t.length; i++) w += HELV_W[t[i]] || 556; return w / 1000 * pt; }
   // A PDF string: Latin-1 only, brackets and backslashes escaped.
   function pdfStr(t) { return "(" + String(t).replace(/[^\x20-\x7e\xa0-\xff]/g, "?").replace(/([()\\])/g, "\\$1") + ")"; }
-  function printPdf(r, cfg, mode) {
+  // One page's drawing: the booking (or the test names) and the Level 0 box.
+  function printPage(r, cfg, mode) {
     var st = printStock(), b = cfg.box, v = r ? printValues(r) : {}, test = mode === "test", k = (cfg.k || 100) / 100, ops = [];
     // A scale over 100 makes up for a print shrunk about the page's middle; then the moves.
     function X(mm) { return ((105 + (mm - 105) * k + cfg.dx) * PT).toFixed(2); }
     function Y(mm) { return (841.89 - (148.5 + (mm - 148.5) * k + cfg.dy) * PT).toFixed(2); }
-    function text(x, y, t, pt, grey) { ops.push((grey || "0") + " g BT /F1 " + (pt * k).toFixed(2) + " Tf " + X(x) + " " + Y(y) + " Td " + pdfStr(t) + " Tj ET"); }
+    function text(x, y, t, pt, grey, f) { ops.push((grey || "0") + " g BT /" + (f || "F1") + " " + (pt * k).toFixed(2) + " Tf " + X(x) + " " + Y(y) + " Td " + pdfStr(t) + " Tj ET"); }
     if (mode !== "cover") st.fields.forEach(function (f) {
       var t = test ? f[1] : v[f[0]], p = cfg.pos[f[0]]; if (!t) return;
       if (test) ops.push("1 0 0 RG 0.5 w " + X(p[0]) + " " + Y(p[1]) + " m " + X(p[0] + 30) + " " + Y(p[1]) + " l S"), ops.push("1 0 0 rg BT /F1 " + (cfg.pt * k).toFixed(2) + " Tf " + X(p[0]) + " " + Y(p[1]) + " Td " + pdfStr(t) + " Tj ET");
-      else text(p[0], p[1], t, cfg.pt);
+      else text(p[0], p[1], t, cfg.pt, "", st.bold && st.bold[f[0]] ? "F2" : "");
     });
     // A printer has no white ink, so a white box can't hide "Level 3": a black box with Level 0 in white does.
     if (cfg.cover || mode === "cover") {
@@ -7856,10 +7858,20 @@
       text(b.x + (b.w - tw) / 2, b.y + (b.h + cap) / 2, b.text, b.pt, "1");
     }
     if (test) for (var i = 10; i <= 290; i += 10) { ops.push("1 0 0 RG 0.3 w " + X(0) + " " + Y(i) + " m " + X(8) + " " + Y(i) + " l S"); ops.push("1 0 0 rg BT /F1 6 Tf " + X(1) + " " + Y(i - 0.8) + " Td " + pdfStr(i) + " Tj ET"); }
-    var body = ops.join("\n");
-    var objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.276 841.89] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
-      "<< /Length " + body.length + " >>\nstream\n" + body + "\nendstream", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"];
+    return ops.join("\n");
+  }
+  // The PDF: one page per drawing (Print all puts every car of a PICKS day in one file).
+  function printPdf(r, cfg, mode) { return printDoc([printPage(r, cfg, mode)]); }
+  function printDoc(bodies) {
+    var n = bodies.length, font = 3 + 2 * n, bold = font + 1, kids = [], objs = ["<< /Type /Catalog /Pages 2 0 R >>", ""];
+    bodies.forEach(function (body, i) {
+      var pg = 3 + 2 * i; kids.push(pg + " 0 R");
+      objs.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.276 841.89] /Resources << /Font << /F1 " + font + " 0 R /F2 " + bold + " 0 R >> >> /Contents " + (pg + 1) + " 0 R >>");
+      objs.push("<< /Length " + body.length + " >>\nstream\n" + body + "\nendstream");
+    });
+    objs[1] = "<< /Type /Pages /Kids [" + kids.join(" ") + "] /Count " + n + " >>";
+    objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+    objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
     var out = "%PDF-1.4\n", at = [];
     objs.forEach(function (o, i) { at.push(out.length); out += (i + 1) + " 0 obj\n" + o + "\nendobj\n"; });
     var xref = out.length;
@@ -7868,12 +7880,13 @@
     return out;
   }
   // Opens the PDF to print, as the booking site's print did; a blocked window downloads it instead.
-  function printSheet(r, mode) {
-    var pdf = printPdf(r, printCfg(), mode), bytes = new Uint8Array(pdf.length);
+  function printSheet(r, mode, ready, file, win) {
+    var pdf = ready || printPdf(r, printCfg(), mode), bytes = new Uint8Array(pdf.length);
     for (var i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 255;
     var url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-    var w = window.open(url, "_blank");
-    if (!w) { var a = document.createElement("a"); a.href = url; a.download = (r && r.reg || "sheet") + "-sheet.pdf"; document.body.appendChild(a); a.click(); a.remove(); }
+    var w = win || window.open(url, "_blank");
+    if (win) { try { win.location.href = url; } catch (e) { w = null; } }
+    if (!w) { var a = document.createElement("a"); a.href = url; a.download = file || (r && r.reg || "sheet") + "-sheet.pdf"; document.body.appendChild(a); a.click(); a.remove(); }
     setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
   }
   // In the car panel: the button, and the positions to line it up.
@@ -7915,6 +7928,34 @@
     if (t.dataset.printcover !== undefined) { printRead(); printSheet(null, "cover"); return true; }
     if (t.dataset.printreset !== undefined) { if (!confirm("Put every position back to the first guess?")) return true; localStorage.removeItem(PRINT_KEY); openPrintPanel(r); return true; }
     return false;
+  }
+  // Print all (user, 30 Dec: "can I print all the picks at a time … the 31st pick dockets"): every car on the open
+  // PICKS sheet in one PDF, a page each, in drop-off order, with this computer's line-up and the Level 0 box.
+  function printAllCars() { return (S.rows || []).filter(function (r) { return !r.removed_at; }).slice().sort(function (a, b) { return String(a.drop_at || "").localeCompare(String(b.drop_at || "")) || String(a.reg || "").localeCompare(String(b.reg || "")); }); }
+  function canPrintAll(sh) { return !!(sh && sh.kind === "picks" && printStock() && (can("import") || can("intake")) && printAllCars().length); }
+  function printAllHtml(sh, icon) { return canPrintAll(sh) ? '<button type="button" data-printall>' + (icon || "") + "<span>Print all sheets (" + printAllCars().length + ")</span></button>" : ""; }
+  // The agent, booking date and payment for every car, 100 references a request.
+  async function loadPrintExtras(cars) {
+    var refs = cars.map(function (r) { return r.ref; }).filter(function (x, i, a) { return x && !PRINT_EXTRA[x] && a.indexOf(x) === i; });
+    for (var i = 0; i < refs.length; i += 100) {
+      var part = refs.slice(i, i + 100), res = await sb.from("booking_extras").select("ref, agent, booked, pay").in("ref", part);
+      if (res.error) return;
+      part.forEach(function (ref) { PRINT_EXTRA[ref] = { none: true }; });
+      (res.data || []).forEach(function (x) { PRINT_EXTRA[x.ref] = x; });
+    }
+  }
+  async function printAll(btn) {
+    var sh = sheet(), cars = printAllCars(); if (!canPrintAll(sh)) return;
+    if (!confirm("Print " + cars.length + " sheets for " + sheetLabel(sh) + "?\n\nOne PDF, a page for each car, in drop-off order.")) return;
+    // The window opens now, while the tap still counts, and gets the PDF once the details are read.
+    var win = window.open("", "_blank");
+    if (btn) btn.disabled = true;
+    try {
+      await loadPrintExtras(cars);
+      var cfg = printCfg();
+      printSheet(null, "data", printDoc(cars.map(function (r) { return printPage(r, cfg, "data"); })), "picks-" + sh.day + "-sheets.pdf", win);
+    } catch (e) { if (win) win.close(); toast("Couldn't make the sheets: " + (e && e.message || e), true); }
+    finally { if (btn) btn.disabled = false; }
   }
   // ── customer texts (database part 116) ──
   // An add-on (Parking Ops → Clients → Edit, brand.texts): the app texts the
@@ -8726,6 +8767,7 @@
     if (t.dataset.archivesheet) return archiveSheet(t.dataset.archivesheet, true);
     if (t.dataset.unarchive) return archiveSheet(t.dataset.unarchive, false);
     if (t.dataset.deletesheet) return deleteSheet(t.dataset.deletesheet);
+    if (t.dataset.printall !== undefined) return printAll(t);
     if (t.dataset.addcar !== undefined) { $("menu").close(); return openAddCar(); }
     if (t.dataset.addperson !== undefined) { S.addPerson = !S.addPerson; render(); if (S.addPerson) $("newName").focus(); return; }
     if (t.closest(".ops-dd")) t.closest(".ops-dd").open = false;
@@ -8959,10 +9001,11 @@
       ["import", "Import bookings", can("import")], ["staff", "Staff", can("staff")], ["settings", "Settings", can("settings")], ["me", "Me · sign out", true]];
     var sh = sheet();
     var sheetTools = sh && can("import") ? '<label>THIS SHEET · ' + esc(sheetLabel(sh)) + '</label><div class="menu-list">' +
-      '<button type="button" data-addcar>Add a car</button>' +
+      '<button type="button" data-addcar>Add a car</button>' + printAllHtml(sh) +
       '<button type="button" data-removedlist>Removed cars' + ((S.removed || []).length ? " (" + S.removed.length + ")" : "") + "</button>" +
       (sh.archived_at ? '<button type="button" data-unarchive="' + sh.id + '">Bring back to the list</button>' : '<button type="button" data-archivesheet="' + sh.id + '">Archive this sheet</button>') +
-      '<button type="button" class="danger" data-deletesheet="' + sh.id + '">Delete this sheet</button></div>' : "";
+      '<button type="button" class="danger" data-deletesheet="' + sh.id + '">Delete this sheet</button></div>' :
+      canPrintAll(sh) ? '<label>THIS SHEET · ' + esc(sheetLabel(sh)) + '</label><div class="menu-list">' + printAllHtml(sh) + "</div>" : "";
     if (hasFeatures()) { $("menuBody").innerHTML = premiumMenuHtml(items, sh); if (!$("menu").open) { opsMenuPlace(); $("menu").showModal(); } markBnav(); menuVersionCheck(); return; }
     $("menuBody").innerHTML = "<h2>" + esc(S.company.name) + "</h2>" + whoSub() + menuClockHtml() +
       '<div class="menu-list">' + items.filter(function (x) { return x[2]; }).map(function (x) {
@@ -8988,6 +9031,7 @@
     attendance: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
     me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6.5 8-6.5s7.2 2.5 8 6.5"/>',
     add: '<path d="M12 5v14M5 12h14"/>',
+    print: '<path d="M7 9V3h10v6M7 17H4v-7a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v7h-3"/><rect x="7" y="14" width="10" height="7"/>',
     removed: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
     box: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9"/>',
     bin: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
@@ -9011,11 +9055,11 @@
       group(o ? "Operations" : "TODAY", ["board", "notifications", "flights", "calls", "lanes", "topup", "attendance", "summary", "stats"]) + group(o ? "Office" : "OFFICE", ["dashboard", "archive", "import", "staff", "settings"]);
     if (sh && can("import")) {
       h += W("<label>" + (o ? "This sheet<small>" + esc(sheetLabel(sh)) + "</small>" : "THIS SHEET · " + esc(sheetLabel(sh))) + '</label><div class="menu-list">' +
-        '<button type="button" data-addcar>' + menuIcon("add") + "<span>Add a car</span></button>" +
+        '<button type="button" data-addcar>' + menuIcon("add") + "<span>Add a car</span></button>" + printAllHtml(sh, menuIcon("print")) +
         '<button type="button" data-removedlist>' + menuIcon("removed") + "<span>Removed cars" + ((S.removed || []).length ? " (" + S.removed.length + ")" : "") + "</span></button>" +
         (sh.archived_at ? '<button type="button" data-unarchive="' + sh.id + '">' + menuIcon("box") + "<span>Bring back to the list</span></button>"
           : '<button type="button" data-archivesheet="' + sh.id + '">' + menuIcon("box") + "<span>Archive this sheet</span></button>") + "</div>");
-    }
+    } else if (canPrintAll(sh)) h += W("<label>" + (o ? "This sheet<small>" + esc(sheetLabel(sh)) + "</small>" : "THIS SHEET · " + esc(sheetLabel(sh))) + '</label><div class="menu-list">' + printAllHtml(sh, menuIcon("print")) + "</div>");
     h += W(modeHtml() + swipeMenuHtml()) + W('<label>' + (o ? "You" : "YOU") + '</label><div class="menu-list"><button type="button" data-tutorials>' + menuIcon("play") + "<span>Tutorials</span></button>" + btn("me") + "</div>");
     if (sh && can("import")) h += '<div class="menu-danger"><button type="button" class="danger" data-deletesheet="' + sh.id + '">' + menuIcon("bin") + "<span>Delete this sheet</span></button></div>";
     return h + '<div class="pbtns"><button type="button" data-closemenu>Close</button></div>' + appVersionHtml();
