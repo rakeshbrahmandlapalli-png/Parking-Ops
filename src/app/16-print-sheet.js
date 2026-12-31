@@ -54,8 +54,22 @@
   function printDate(ts) { if (!ts) return ""; var k = londonParts(new Date(ts)).key.split("-"); return k[2] + "-" + k[1] + "-" + k[0]; }
   // Agent, booking date and payment status by reference, read when the print panel opens (setup 153).
   var PRINT_EXTRA = {};
+  // Return flights by reference: the import puts them on the DROPS car only, so a PICKS car's print looks there.
+  var PRINT_FLIGHT = {};
+  function printFlight(r) { var own = r.flight && r.flight !== "NO FLIGHT" ? r.flight : ""; return own || PRINT_FLIGHT[r.ref] || ""; }
+  async function loadPrintFlights(cars) {
+    var refs = cars.filter(function (r) { return r.ref && (!r.flight || r.flight === "NO FLIGHT"); }).map(function (r) { return r.ref; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
+    for (var i = 0; i < refs.length; i += 100) {
+      var part = refs.slice(i, i + 100), res = await sb.from("bookings").select("ref, flight").in("ref", part).is("removed_at", null);
+      if (res.error) return;
+      part.forEach(function (ref) { delete PRINT_FLIGHT[ref]; });
+      (res.data || []).forEach(function (x) { if (x.flight && x.flight !== "NO FLIGHT") PRINT_FLIGHT[x.ref] = x.flight; });
+    }
+  }
   function loadPrintExtra(r) {
-    if (!r || !r.ref || PRINT_EXTRA[r.ref]) return;
+    if (!r || !r.ref) return;
+    loadPrintFlights([r]);
+    if (PRINT_EXTRA[r.ref]) return;
     PRINT_EXTRA[r.ref] = { loading: true };
     sb.from("booking_extras").select("agent, booked, pay").eq("ref", r.ref).limit(1).then(function (res) {
       PRINT_EXTRA[r.ref] = res && !res.error && res.data && res.data[0] ? res.data[0] : { none: true };
@@ -86,7 +100,7 @@
   // What goes on each line: the booking, and the booking list's agent, date and payment (no model or colour).
   function printValues(r) {
     var v = { from: printDate(r.drop_at), drop: hhmm(r.drop_at), to: printDate(r.return_at), collect: hhmm(r.return_at),
-      flight: r.flight && r.flight !== "NO FLIGHT" ? r.flight : "", ref: r.ref || "", name: r.name || "", tel: r.phone ? phoneLabel(r.phone) : "",
+      flight: printFlight(r), ref: r.ref || "", name: r.name || "", tel: r.phone ? phoneLabel(r.phone) : "",
       reg: r.reg || "", note: String(r.note || "").replace(/\s+/g, " ").slice(0, 60) };
     var car = splitCar(r.make); v.make = car[0]; v.model = car[1]; v.colour = car[2];
     v.from2 = v.from; v.drop2 = v.drop; v.to2 = v.to; v.collect2 = v.collect; v.ref2 = v.reg; v.aref2 = v.ref; v.name2 = v.name; v.tel2 = v.tel;
@@ -223,6 +237,7 @@
     if (btn) btn.disabled = true;
     try {
       await loadPrintExtras(cars);
+      await loadPrintFlights(cars);
       var cfg = printCfg();
       printSheet(null, "data", printDoc(cars.map(function (r) { return printPage(r, cfg, "data"); })), "picks-" + sh.day + "-sheets.pdf", win);
     } catch (e) { if (win) win.close(); toast("Couldn't make the sheets: " + (e && e.message || e), true); }
