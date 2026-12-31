@@ -14,7 +14,7 @@ for (const theme of process.env.PRINT_LOOK ? [process.env.PRINT_LOOK === "standa
   for (const width of [390, 1440]) {
     await scenario(async () => {
       const db = makeDb(); if (theme) db.company.brand = { ...(db.company.brand || {}), theme };
-      Object.assign(db.bookings.find((b) => b.id === "p2"), { drop_at: iso(TONIGHT, "15:00"), flight: "W43451", make: "VW GOLF", phone: "07868 615571", note: "Keys in glovebox" });
+      Object.assign(db.bookings.find((b) => b.id === "p2"), { drop_at: iso(TONIGHT, "15:00"), flight: "W43451", make: "SKODA KODIAQ SE L EXECUTIVE TSI 150 4X4 DSG DARK GREY", phone: "07868 615571", note: "Keys in glovebox" });
       db.extras = [{ ref: "P2", agent: "L4PG", booked: "2026-12-21", pay: "Payment Success" }];
       const page = await phone(browser, db, { width, scale: SHOTS ? 2 : 1 });
       const look = (theme || "standard") + " " + width, name = (t) => "Print sheet (" + look + "): " + t;
@@ -32,9 +32,13 @@ for (const theme of process.env.PRINT_LOOK ? [process.env.PRINT_LOOK === "standa
       await catchOpen(page);
       await page.click("[data-printgo]"); await sleep(400);
       const pdf = await lastPdf(page);
-      check(name("prints the booking as a PDF"), /^%PDF-1\.4/.test(pdf) && /\(AF63WWH\) Tj/.test(pdf) && /\(MASON\) Tj/.test(pdf) && /\(W43451\) Tj/.test(pdf) && /\(VW GOLF\) Tj/.test(pdf) && /\(07868 615571\) Tj/.test(pdf) && /\(15:00\) Tj/.test(pdf) && /\(Keys in glovebox\) Tj/.test(pdf), pdf.slice(0, 300));
+      check(name("prints the booking as a PDF"), /^%PDF-1\.4/.test(pdf) && /\(AF63WWH\) Tj/.test(pdf) && /\(MASON\) Tj/.test(pdf) && /\(W43451\) Tj/.test(pdf) && /\(07868 615571\) Tj/.test(pdf) && /\(15:00\) Tj/.test(pdf) && /\(Keys in glovebox\) Tj/.test(pdf), pdf.slice(0, 300));
       check(name("Agent, Booking Date, Valet Type and Outstanding Balance print on both halves"), ["L4PG", "21-12-2026", "PAID", "paid"].every((w) => (pdf.match(new RegExp("\\(" + w + "\\) Tj", "g")) || []).length === 2) &&
         pdf.includes(mm(51) + " " + (841.89 - 61 * 72 / 25.4).toFixed(2) + " Td (L4PG) Tj") && pdf.includes(mm(53) + " " + (841.89 - 259.2 * 72 / 25.4).toFixed(2) + " Td (paid) Tj"), pdf.match(/.*(L4PG|PAID|paid|21-12).*/g));
+      const at = (x, y) => mm(x) + " " + (841.89 - y * 72 / 25.4).toFixed(2) + " Td ";
+      const model = (pdf.match(/\/F1 ([\d.]+) Tf ([\d.]+) ([\d.]+) Td \((KODIAQ[^)]*)\) Tj/) || []);
+      check(name("make, model and colour on their own lines"), pdf.includes(at(161, 68.9) + "(SKODA) Tj") && /456\.38 606\.6\d Td \(DARK GREY\) Tj/.test(pdf) && model[4] && model[4].startsWith("KODIAQ SE L") && !/GREY/.test(model[4]) && model[2] === mm(161) && model[4].length * 0.6 * +model[1] / (72 / 25.4) < 39.5, [model, pdf.match(/.*(SKODA|GREY).*/g)]);
+      check(name("the right column sits 1.5 mm lower"), pdf.includes(at(161, 61.6) + "(AF63WWH) Tj") && pdf.includes(at(161, 42.1) + "(W43451) Tj"), pdf.match(/.*(AF63WWH|W43451).*/g));
       check(name("A4, Helvetica 14 like the old print"), /MediaBox \[0 0 595\.276 841\.89\]/.test(pdf) && /\/BaseFont \/Helvetica /.test(pdf) && /\/F1 14\.00 Tf/.test(pdf));
       check(name("the reg is bold on both halves"), /\/BaseFont \/Helvetica-Bold/.test(pdf) && (pdf.match(/\/F2 14\.00 Tf [\d.]+ [\d.]+ Td \(AF63WWH\) Tj/g) || []).length === 2 && !/\/F2 14\.00 Tf [\d.]+ [\d.]+ Td \(MASON\)/.test(pdf));
       check(name("a black box with Level 0 in white where Level 3 is"), pdf.includes("0 g " + mm(139.3) + " " + (841.89 - 247.7 * 72 / 25.4).toFixed(2) + " " + mm(11.6) + " " + mm(4.4) + " re f") && /1 g BT \/F1 10\.00 Tf [\d.]+ [\d.]+ Td \(Level 0\) Tj/.test(pdf), pdf.match(/.*re f.*/g));
