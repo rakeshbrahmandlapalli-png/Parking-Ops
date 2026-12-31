@@ -111,6 +111,8 @@ for (const theme of process.env.PRINT_LOOK ? [process.env.PRINT_LOOK === "standa
       const db = makeDb(); if (theme) db.company.brand = { ...(db.company.brand || {}), theme };
       if (role !== "office") db.me = { ...db.me, role };
       db.extras = [{ ref: "P2", agent: "L4PG", booked: "2026-12-21", pay: "Payment Success" }, { ref: "P3", agent: "HES", booked: "2026-12-28", pay: "Payment Success" }];
+      // The return flight sits on the DROPS car only: P2's page has it from there.
+      db.bookings.push({ ...db.bookings.find((b) => b.ref === "P2"), id: "p2drop", sheet_id: "later-drops", flight: "BA999" });
       const page = await phone(browser, db, { width, scale: SHOTS ? 2 : 1 });
       const look = (theme || "standard") + " " + width + " " + role, name = (t) => "Print all (" + look + "): " + t;
       let ask = ""; page.on("dialog", (d) => { ask = d.message(); d.accept().catch(() => {}); });
@@ -131,6 +133,7 @@ for (const theme of process.env.PRINT_LOOK ? [process.env.PRINT_LOOK === "standa
       const pages = (pdf.match(/\/Type \/Page /g) || []).length;
       check(name("one PDF, a page per car"), /^%PDF-1\.4/.test(pdf) && pages === 4 && /\/Count 4 >>/.test(pdf) && pages === cars, { pages, cars, head: pdf.slice(0, 200) });
       const at = (w) => pdf.indexOf("(" + w + ") Tj");
+      check(name("the return flight comes from the DROPS car"), (pdf.match(/\(BA999\) Tj/g) || []).length === 1, pdf.match(/\([A-Z]{2}\d+\) Tj/g));
       check(name("in drop-off order"), at("DY16MYO") < at("AF63WWH") && at("AF63WWH") < at("SF15LUA") && at("SF15LUA") < at("HJ12PGK"));
       check(name("each page has its own agent and valet type"), (pdf.match(/\(PAID\) Tj/g) || []).length === 2 && (pdf.match(/\(FREE up to 15 mins\) Tj/g) || []).length === 2 && (pdf.match(/\(HES\) Tj/g) || []).length === 2);
       check(name("the Level 0 box on every page"), (pdf.match(/re f/g) || []).length === 4);

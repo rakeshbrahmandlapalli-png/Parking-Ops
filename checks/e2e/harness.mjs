@@ -576,6 +576,7 @@ async function backend(ctx, db) {
       if (q.id && q.id.startsWith("eq.")) rows = rows.filter((b) => b.id === q.id.slice(3));
       if (q.id && q.id.startsWith("neq.")) rows = rows.filter((b) => b.id !== q.id.slice(4));
       if (q.ref && q.ref.startsWith("eq.")) rows = rows.filter((b) => b.ref === q.ref.slice(3));
+      if (q.ref && q.ref.startsWith("in.(")) { const list = q.ref.slice(4, -1).split(",").map((x) => x.replace(/^"|"$/g, "")); rows = rows.filter((b) => list.includes(b.ref)); }
       if (q.ref && q.ref.startsWith("in.(")) { const refs = q.ref.slice(4, -1).split(",").map((x) => x.replace(/^"|"$/g, "")); rows = db.bookings.filter((b) => refs.includes(b.ref)); }
       (db.bookingGets = db.bookingGets || []).push(q);
       if (q.updated_at && q.updated_at.startsWith("gte.")) { const t = q.updated_at.slice(4); rows = rows.filter((b) => (b.updated_at || "") >= t); }
