@@ -7765,7 +7765,10 @@
       fields: [
         ["from", "Booking From", 51, 17.8], ["drop", "Drop Time", 51, 29.2], ["ref", "Agent Ref", 51, 67.7], ["name", "Client Name", 51, 82.4], ["tel", "Telephone", 51, 89.8],
         ["note", "Notes", 32, 139],
-        ["to", "Booking To", 161, 17.5], ["collect", "Collection Time", 161, 28.9], ["flight", "Flight No", 161, 40.6], ["reg", "Car Reg", 161, 60.1], ["make", "Car Make", 161, 67],
+        // 31 Dec: a real print sat this column about 1.5 mm high (BMW X3 BLACK on the line), so it moved down;
+        // the booking's one vehicle line is split into make, model and colour (it ran off the page on Car Make).
+        ["to", "Booking To", 161, 19], ["collect", "Collection Time", 161, 30.4], ["flight", "Flight No", 161, 42.1], ["reg", "Car Reg", 161, 61.6],
+        ["make", "Car Make", 161, 68.9], ["model", "Car Model", 161, 76], ["colour", "Car Colour", 161, 83],
         ["from2", "Booking from (customer)", 51, 160], ["drop2", "Drop off time (customer)", 51, 166.7], ["to2", "Booking to (customer)", 51, 178.3],
         ["collect2", "Collection time (customer)", 51, 185.5], ["ref2", "Our ref (customer)", 51, 204.3], ["aref2", "Agent Ref (customer)", 51, 217.2],
         ["name2", "Client Name (customer)", 51, 230.0], ["tel2", "Telephone (customer)", 51, 236.4],
@@ -7821,11 +7824,21 @@
     if (!e.agent && !e.booked && !e.bal) return "No agent or booking date yet: they come with the next import.";
     return [e.agent && "Agent " + e.agent, e.booked && "Booked " + e.booked, e.valet, e.bal].filter(Boolean).join(" · ");
   }
+  // "BMW X3 BLACK" -> ["BMW", "X3", "BLACK"]: the make (two-word makes kept), a colour at the end, the rest the model.
+  var CAR_COLOUR = /\s+((?:(?:DARK|LIGHT|MET(?:ALLIC)?|PEARL|MATT?E?)\s+)*(?:BLACK|WHITE|SILVER|GREY|GRAY|BLUE|RED|GREEN|YELLOW|ORANGE|BROWN|BEIGE|GOLD|PURPLE|MAROON|BRONZE|NAVY|CREAM|PINK|BURGUNDY|CHAMPAGNE|TURQUOISE)(?:\s+(?:METALLIC|MET|PEARL))?)$/i;
+  function splitCar(m) {
+    var s = String(m || "").replace(/\s+/g, " ").trim(), make = makeOnly(s);
+    if (!make) return ["", "", ""];
+    var rest = s.slice(make.length).trim(), c = (" " + rest).match(CAR_COLOUR), colour = c ? c[1] : "";
+    if (c) rest = (" " + rest).slice(0, c.index).trim();
+    return [make, rest, colour];
+  }
   // What goes on each line: the booking, and the booking list's agent, date and payment (no model or colour).
   function printValues(r) {
     var v = { from: printDate(r.drop_at), drop: hhmm(r.drop_at), to: printDate(r.return_at), collect: hhmm(r.return_at),
       flight: r.flight && r.flight !== "NO FLIGHT" ? r.flight : "", ref: r.ref || "", name: r.name || "", tel: r.phone ? phoneLabel(r.phone) : "",
-      reg: r.reg || "", make: /^[-\s.]*$/.test(r.make || "") ? "" : r.make, note: String(r.note || "").replace(/\s+/g, " ").slice(0, 60) };
+      reg: r.reg || "", note: String(r.note || "").replace(/\s+/g, " ").slice(0, 60) };
+    var car = splitCar(r.make); v.make = car[0]; v.model = car[1]; v.colour = car[2];
     v.from2 = v.from; v.drop2 = v.drop; v.to2 = v.to; v.collect2 = v.collect; v.ref2 = v.reg; v.aref2 = v.ref; v.name2 = v.name; v.tel2 = v.tel;
     var e = printExtras(r);
     v.agent = v.agent2 = e.agent; v.booked = v.booked2 = e.booked; v.valet = v.valet2 = e.valet; v.bal = v.bal2 = e.bal;
@@ -7838,6 +7851,8 @@
   // Helvetica widths (1/1000 em), for centring Level 0 in its box; anything else counts as 556.
   var HELV_W = { " ": 278, "0": 556, "1": 556, "2": 556, "3": 556, "4": 556, "5": 556, "6": 556, "7": 556, "8": 556, "9": 556, L: 556, e: 556, v: 500, l: 222, i: 222, r: 333, s: 500, a: 556, o: 556, n: 556, t: 278, u: 556, E: 667, G: 778, V: 667, O: 778, R: 722, F: 611, T: 611 };
   function helvWidth(t, pt) { var w = 0; for (var i = 0; i < t.length; i++) w += HELV_W[t[i]] || 556; return w / 1000 * pt; }
+  // Bolder guess for capitals (most are 667-778 wide), for fitting a value on its line.
+  function capsWidth(t, pt) { var w = 0; for (var i = 0; i < t.length; i++) { var ch = t[i]; w += /[A-Z]/.test(ch) && !HELV_W[ch] ? 700 : (HELV_W[ch] || 556); } return w / 1000 * pt; }
   // A PDF string: Latin-1 only, brackets and backslashes escaped.
   function pdfStr(t) { return "(" + String(t).replace(/[^\x20-\x7e\xa0-\xff]/g, "?").replace(/([()\\])/g, "\\$1") + ")"; }
   // One page's drawing: the booking (or the test names) and the Level 0 box.
@@ -7850,7 +7865,12 @@
     if (mode !== "cover") st.fields.forEach(function (f) {
       var t = test ? f[1] : v[f[0]], p = cfg.pos[f[0]]; if (!t) return;
       if (test) ops.push("1 0 0 RG 0.5 w " + X(p[0]) + " " + Y(p[1]) + " m " + X(p[0] + 30) + " " + Y(p[1]) + " l S"), ops.push("1 0 0 rg BT /F1 " + (cfg.pt * k).toFixed(2) + " Tf " + X(p[0]) + " " + Y(p[1]) + " Td " + pdfStr(t) + " Tj ET");
-      else text(p[0], p[1], t, cfg.pt, "", st.bold && st.bold[f[0]] ? "F2" : "");
+      else {
+        // A long model stops at the line's end (about 200 mm): smaller type down to 9 pt, then cut.
+        var pt = cfg.pt, room = 200 - p[0], wide = function (q) { return capsWidth(t, q) / PT; };
+        if (room > 20 && wide(pt) > room) { pt = Math.max(9, pt * room / wide(pt)); while (t.length > 1 && wide(pt) > room) t = t.slice(0, -1); }
+        text(p[0], p[1], t, pt, "", st.bold && st.bold[f[0]] ? "F2" : "");
+      }
     });
     // A printer has no white ink, so a white box can't hide "Level 3": a black box with Level 0 in white does.
     if (cfg.cover || mode === "cover") {
